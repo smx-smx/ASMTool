@@ -40,6 +40,8 @@ namespace AsmTool
 
 		private readonly IAsmIO io;
 
+		public PCIAddress Address => pcidev;
+
 		public static string GetChipName(uint pid) => pid switch {
 			PID_2142 => "ASM2142",
 			PID_3142 => "ASM3142",
@@ -64,6 +66,25 @@ namespace AsmTool
 			var selected = devices[0];
 			this.pcidev = selected.Address;
 			Console.WriteLine($"Found {GetChipName(selected.DeviceId)} at {pcidev} ({selected.VendorId:X4}:{selected.DeviceId:X4})");
+
+			uint barValue = PCIReadWord(0x10);
+			Console.WriteLine($"BAR: {barValue:X8}");
+
+			this.bar = new PCIBar(barValue);
+		}
+
+		public AsmDevice(IAsmIO io, PCIAddress address) {
+			this.io = io;
+			this.pcidev = address;
+
+			uint ident = PCIReadWord(0x00);
+			if (ident == 0xFFFFFFFF) {
+				throw new Exception($"No PCI device found at {address}!");
+			}
+
+			uint vid = ident & 0xFFFF;
+			uint pid = (ident >> 16) & 0xFFFF;
+			Console.WriteLine($"Using {GetChipName(pid)} at {pcidev} ({vid:X4}:{pid:X4})");
 
 			uint barValue = PCIReadWord(0x10);
 			Console.WriteLine($"BAR: {barValue:X8}");
