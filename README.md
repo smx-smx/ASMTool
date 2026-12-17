@@ -10,8 +10,21 @@ The firmware updater can internally read the firmware, but it doesn't offer a wa
 
 # How to use
 ## Linux
-```gcc -shared -o libAsmIoLinux.so -fPIC Linux/AsmIOLinux.c```
-Place the resulting `.so` file next to the ASMTool executable (obtained by building this project)
+Requires the .NET 8 SDK, a C compiler, and `libpci` development files (`libpci-dev` on Debian/Ubuntu, `pciutils-devel` on Fedora, `sys-apps/pciutils` on Gentoo).
+
+Build with CMake (recommended):
+```sh
+cmake -B build
+cmake --build build
+```
+The resulting `AsmTool` binary and `libAsmIoLinux.so` will be placed in `build/AsmTool/net8.0/`.
+
+Alternatively, build the native library manually and place it next to the `AsmTool` executable (built with `dotnet build AsmTool/AsmTool.csproj`):
+```sh
+gcc -shared -fPIC -o libAsmIoLinux.so AsmTool/Linux/AsmIOLinux.c -lpci
+```
+
+Run tests with `dotnet test` (or `ctest --test-dir build`). Hardware access commands require root (`sudo`).
 
 ## Windows
 You'll need `AsmIo.sys` (for 32bit Windows) or `AsmIo64.sys` (for 64bit Windows).
@@ -20,6 +33,17 @@ You will also need `asmiodll.dll`. You can find these files if you google `ASM21
 Download the firmware updater and you'll find the files in there.
 
 Place all files next to the ASMTool executable (obtained by building this project)
+
+## Commands
+```sh
+AsmTool list                                            # List detected ASMedia controllers
+AsmTool flash_read [output.bin]                         # Dump SPI flash firmware (default: dump.bin)
+AsmTool mem_read [output.bin]                           # Dump 8051 RAM (default: mem.bin)
+AsmTool fw_info <firmware.bin>                          # Inspect firmware image (and live chip rev if privileged)
+AsmTool fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]  # Patch chip type and recompute checksums/CRC-32s
+```
+
+Use `-d <[domain:]bus:dev.func>` (e.g. `-d 06:00.0`) to select a specific controller when multiple ASMedia devices are present.
 
 # How to contribute?
 You can either extend this program and add new functionality, or
