@@ -28,8 +28,8 @@ namespace AsmTool
 		}
 
 		public byte MemorySpace => (byte)(bar & 1);
-		public MemoryType Type => (MemoryType)((bar >> 1) & 2);
+		public MemoryType Type => (MemoryType)((bar >> 1) & 3);
 		public bool IsPrefetchable => ((bar >> 3) & 1) == 1;
-		public uint BaseAddress => bar >> 4;
+		public uint BaseAddress => MemorySpace == 0 ? (bar & ~0xFu) : (bar & ~0x3u);
 	}
 }
