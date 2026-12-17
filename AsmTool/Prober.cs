@@ -17,6 +17,8 @@ namespace AsmTool
 {
 	public class Prober
 	{
+		public const uint VID_ASMEDIA = 0x1B21;
+
 		const uint PCI_BUS_MAX = 256; // 2 ** 8
 		const uint PCI_DEV_MAX = 32; //2 ** 5
 		const uint PCI_FUNC_MAX = 8; //2 ** 3
@@ -29,6 +31,10 @@ namespace AsmTool
 
 
 		public bool FindByProduct(UInt32 pid, out PCIAddress addr) {
+			return FindByVendorProduct(VID_ASMEDIA, pid, out addr);
+		}
+
+		public bool FindByVendorProduct(UInt32 vid, UInt32 pid, out PCIAddress addr) {
 			for(uint i=0; i<PCI_BUS_MAX; i++) {
 				for(uint j=0; j<PCI_DEV_MAX; j++) {
 					for(uint k=0; k<PCI_FUNC_MAX; k++) {
@@ -41,7 +47,7 @@ namespace AsmTool
 						uint dev_vid = (ident & 0xFFFF);
 						Console.WriteLine($"[bus:{i:X}, dev:{j:X}, func:{k:X}] {dev_vid:X4}:{dev_pid:X4}");
 
-						if(dev_pid == pid) {
+						if(dev_vid == vid && dev_pid == pid) {
 							addr = new PCIAddress() {
 								Bus = i,
 								Device = j,
