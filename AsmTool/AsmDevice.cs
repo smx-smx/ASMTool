@@ -73,6 +73,8 @@ namespace AsmTool
 			this.bar = new PCIBar(barValue);
 		}
 
+		public const uint PCI_CLASS_USB = 0x0C03;
+
 		public AsmDevice(IAsmIO io, PCIAddress address) {
 			this.io = io;
 			this.pcidev = address;
@@ -84,6 +86,19 @@ namespace AsmTool
 
 			uint vid = ident & 0xFFFF;
 			uint pid = (ident >> 16) & 0xFFFF;
+			if (vid != Prober.VID_ASMEDIA) {
+				throw new Exception($"PCI device at {address} ({vid:X4}:{pid:X4}) is not an ASMedia device!");
+			}
+
+			uint classSubclass = PCIReadWord(0x08) >> 16;
+			if (classSubclass != PCI_CLASS_USB) {
+				throw new Exception($"PCI device at {address} ({vid:X4}:{pid:X4}) is not a USB controller (class 0x{classSubclass:X4})!");
+			}
+
+			if (!SupportedPids.Contains(pid)) {
+				Console.Error.WriteLine($"Warning: untested ASMedia USB controller {vid:X4}:{pid:X4} at {pcidev}");
+			}
+
 			Console.WriteLine($"Using {GetChipName(pid)} at {pcidev} ({vid:X4}:{pid:X4})");
 
 			uint barValue = PCIReadWord(0x10);
