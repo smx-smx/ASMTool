@@ -7,6 +7,7 @@
  */
 #endregion
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace AsmTool
@@ -14,12 +15,14 @@ namespace AsmTool
 	public class Program
 	{
 		private static void PrintUsage(TextWriter output) {
-			output.WriteLine("Usage: AsmTool <command> [args]");
+			output.WriteLine("Usage: AsmTool [options] <command> [args]");
 			output.WriteLine();
 			output.WriteLine("Options:");
-			output.WriteLine("  -h, --help  Show this help message");
+			output.WriteLine("  -d, --device <[domain:]bus:dev.func>  Select a specific PCI device");
+			output.WriteLine("  -h, --help                            Show this help message");
 			output.WriteLine();
 			output.WriteLine("Commands:");
+			output.WriteLine("  list                                       List detected ASMedia controllers");
 			output.WriteLine("  flash_read [output.bin]                    Dump SPI flash firmware (default: dump.bin)");
 			output.WriteLine("  mem_read [output.bin]                      Dump 8051 RAM (default: mem.bin)");
 			output.WriteLine("  fw_info <firmware.bin>                     Display firmware info (and chip rev if available)");
@@ -60,32 +63,72 @@ namespace AsmTool
 			}
 		}
 
+		private static AsmDevice OpenDevice(IAsmIO io, PCIAddress? selectedDevice) {
+			return selectedDevice.HasValue
+				? new AsmDevice(io, selectedDevice.Value)
+				: new AsmDevice(io);
+		}
+
 		public static int Run(string[] args, TextWriter stdout, TextWriter stderr, bool allowHardwareProbe = true) {
-			if (args.Length == 0) {
+			PCIAddress? selectedDevice = null;
+			var positional = new List<string>();
+
+			for (int i = 0; i < args.Length; i++) {
+				string arg = args[i];
+				if (arg is "-h" or "--help") {
+					PrintUsage(stdout);
+					return 0;
+				}
+				if (arg is "-d" or "--device") {
+					if (i + 1 >= args.Length) {
+						stderr.WriteLine($"Option {arg} requires a PCI address (<[domain:]bus:dev.func>)");
+						return 1;
+					}
+					string addrText = args[++i];
+					if (!PCIAddress.TryParse(addrText, out var parsed)) {
+						stderr.WriteLine($"Invalid PCI address: \"{addrText}\" (expected [domain:]bus:dev.func)");
+						return 1;
+					}
+					selectedDevice = parsed;
+					continue;
+				}
+				if (arg.StartsWith("--device=", StringComparison.Ordinal)) {
+					string addrText = arg["--device=".Length..];
+					if (!PCIAddress.TryParse(addrText, out var parsed)) {
+						stderr.WriteLine($"Invalid PCI address: \"{addrText}\" (expected [domain:]bus:dev.func)");
+						return 1;
+					}
+					selectedDevice = parsed;
+					continue;
+				}
+				if (arg.StartsWith('-')) {
+					stderr.WriteLine($"Unknown option: {arg}");
+					PrintUsage(stderr);
+					return 1;
+				}
+				positional.Add(arg);
+			}
+
+			if (positional.Count == 0) {
 				PrintUsage(stderr);
 				return 1;
 			}
 
-			if (args[0] is "-h" or "--help") {
-				PrintUsage(stdout);
-				return 0;
-			}
-
-			string command = args[0];
+			string command = positional[0];
 			try {
 				switch (command) {
 					case "fw_set_type": {
-						if (args.Length is < 3 or > 4) {
+						if (positional.Count is < 3 or > 4) {
 							stderr.WriteLine("Usage: AsmTool fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]");
 							return 1;
 						}
-						string inputFile = args[1];
-						if (!TryParseChipType(args[2], out var newType)) {
-							stderr.WriteLine($"Unsupported chip type \"{args[2]}\" (expected 2142, 3142, or 3242)");
+						string inputFile = positional[1];
+						if (!TryParseChipType(positional[2], out var newType)) {
+							stderr.WriteLine($"Unsupported chip type \"{positional[2]}\" (expected 2142, 3142, or 3242)");
 							return 1;
 						}
-						string outputFile = args.Length == 4
-							? args[3]
+						string outputFile = positional.Count == 4
+							? positional[3]
 							: Path.Combine(
 								Path.GetDirectoryName(inputFile) ?? string.Empty,
 								Path.GetFileNameWithoutExtension(inputFile) + "_patched.bin"
@@ -102,14 +145,22 @@ namespace AsmTool
 					}
 
 					case "fw_info": {
-						if (args.Length != 2) {
+						if (positional.Count != 2) {
 							stderr.WriteLine("Usage: AsmTool fw_info <firmware.bin>");
 							return 1;
 						}
-						using var fw = new AsmFirmware(args[1]);
-						if (!allowHardwareProbe || !Environment.IsPrivilegedProcess) {
+						using var fw = new AsmFirmware(positional[1]);
+						if (!allowHardwareProbe || (!selectedDevice.HasValue && !Environment.IsPrivilegedProcess)) {
 							fw.PrintInfo(null, stdout);
 							return 0;
+						}
+
+						if (selectedDevice.HasValue) {
+							return WithDriver(stdout, stderr, io => {
+								var dev = OpenDevice(io, selectedDevice);
+								fw.PrintInfo(dev, stdout);
+								return 0;
+							});
 						}
 
 						IAsmIO? io = null;
@@ -133,27 +184,45 @@ namespace AsmTool
 						}
 					}
 
+					case "list": {
+						if (positional.Count != 1) {
+							stderr.WriteLine("Usage: AsmTool list");
+							return 1;
+						}
+						return WithDriver(stdout, stderr, io => {
+							var devices = AsmDevice.FindSupportedDevices(io);
+							if (devices.Count == 0) {
+								stdout.WriteLine("No supported ASMedia controllers found.");
+								return 0;
+							}
+							foreach (var d in devices) {
+								stdout.WriteLine($"{d.Address}  {d.VendorId:X4}:{d.DeviceId:X4}  {AsmDevice.GetChipName(d.DeviceId)}");
+							}
+							return 0;
+						});
+					}
+
 					case "mem_read": {
-						if (args.Length > 2) {
+						if (positional.Count > 2) {
 							stderr.WriteLine("Usage: AsmTool mem_read [output.bin]");
 							return 1;
 						}
-						string outputFile = args.Length == 2 ? args[1] : "mem.bin";
+						string outputFile = positional.Count == 2 ? positional[1] : "mem.bin";
 						return WithDriver(stdout, stderr, io => {
-							var dev = new AsmDevice(io);
+							var dev = OpenDevice(io, selectedDevice);
 							stdout.WriteLine($"Dumping memory to {outputFile}...");
 							return dev.DumpMemory(outputFile) ? 0 : 1;
 						});
 					}
 
 					case "flash_read": {
-						if (args.Length > 2) {
+						if (positional.Count > 2) {
 							stderr.WriteLine("Usage: AsmTool flash_read [output.bin]");
 							return 1;
 						}
-						string outputFile = args.Length == 2 ? args[1] : "dump.bin";
+						string outputFile = positional.Count == 2 ? positional[1] : "dump.bin";
 						return WithDriver(stdout, stderr, io => {
-							var dev = new AsmDevice(io);
+							var dev = OpenDevice(io, selectedDevice);
 							stdout.WriteLine($"Dumping firmware to {outputFile}...");
 							return dev.DumpFirmware(outputFile) ? 0 : 1;
 						});

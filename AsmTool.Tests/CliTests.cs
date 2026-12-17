@@ -76,6 +76,14 @@ namespace AsmTool.Tests
 		}
 
 		[Fact]
+		public void InvalidDeviceOption_ExitsNonZero() {
+			var (rc, _, stderr) = RunCli("-d", "not-a-bdf", "flash_read");
+
+			Assert.NotEqual(0, rc);
+			Assert.Contains("Invalid PCI address", stderr);
+		}
+
+		[Fact]
 		public void FwInfo_RunsOfflineAndReportsFirmwareDetails() {
 			string fwPath = CreateSampleFirmware("sample.bin");
 
