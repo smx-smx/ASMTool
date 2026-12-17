@@ -144,59 +144,20 @@ namespace AsmTool
 			}
 		}
 
-		private byte ComputeBodyChecksum() {
-			var body_start_offset = BodyStartOffset;
-
-			byte p0 = 0;
-			byte p1 = 0;
-			int i = 0;
-
-			var body_start = HeaderSize + body_start_offset;
-			if (BodySize >= 2) {
-				for (i = 0; i < BodySize; i += 2) {
-					p0 += Span[body_start + i];
-					p1 += Span[body_start + i + 1];
-				}
-			}
-
-			byte p2;
-			if (i >= BodySize) {
-				p2 = 0;
-			} else {
-				p2 = Span[body_start + i];
-			}
-
+		private static byte ComputeSum(ReadOnlySpan<byte> data) {
 			byte checksum = 0;
-			checksum += p0;
-			checksum += p1;
-			checksum += p2;
+			for (int i = 0; i < data.Length; i++) {
+				checksum += data[i];
+			}
 			return checksum;
 		}
 
+		private byte ComputeBodyChecksum() {
+			return ComputeSum(Span.Slice(HeaderSize + BodyStartOffset, (int)BodySize));
+		}
+
 		private byte ComputeHeaderChecksum() {
-			byte p0 = 0;
-			byte p1 = 0;
-			int i = 0;
-			if (HeaderSize >= 2) {
-				for (i = 0; i < HeaderSize; i += 2) {
-					p0 += Span[i];
-					p1 += Span[i + 1];
-				}
-			}
-
-			byte p2;
-			if (i >= HeaderSize) {
-				p2 = 0;
-			} else {
-				p2 = Span[i];
-			}
-
-			byte checksum = 0;
-			checksum += p0;
-			checksum += p1;
-			checksum += p2;
-			return checksum;
-
+			return ComputeSum(Span.Slice(0, HeaderSize));
 		}
 
 		public void PrintInfo(AsmDevice dev, TextWriter os) {
