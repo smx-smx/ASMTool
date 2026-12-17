@@ -10,6 +10,7 @@ using Smx.SharpIO;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO.Hashing;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -73,7 +74,11 @@ namespace AsmTool
 				throw new InvalidOperationException("Firmware image was opened read-only");
 			}
 			Span[HeaderChecksumOffset] = ComputeHeaderChecksum();
+			BinaryPrimitives.WriteUInt32LittleEndian(Span.Slice(HeaderCrc32Offset, 4), ComputeHeaderCrc32());
 			Span[BodyChecksumOffset] = ComputeBodyChecksum();
+			if (HasBodyCrc32) {
+				BinaryPrimitives.WriteUInt32LittleEndian(Span.Slice(BodyCrc32Offset, 4), ComputeBodyCrc32());
+			}
 		}
 
 		public void SetChipType(AsmFirmwareChipType type) {
@@ -158,11 +163,23 @@ namespace AsmTool
 		}
 
 		private int HeaderChecksumOffset => HeaderSize;
+		private int HeaderCrc32Offset => HeaderChecksumOffset + 1;
 		private int BodyChecksumOffset => (int)(BodyStart + BodySize + 8);
+		private int BodyCrc32Offset => BodyChecksumOffset + 1;
+		private bool HasBodyCrc32 => (ulong)BodyCrc32Offset + 4 <= (ulong)Span.Length;
 
-		
 		private byte HeaderChecksum => Span[HeaderChecksumOffset];
+		private uint HeaderCrc32 => BinaryPrimitives.ReadUInt32LittleEndian(Span.Slice(HeaderCrc32Offset, 4));
 		private byte BodyChecksum => Span[BodyChecksumOffset];
+		private uint BodyCrc32 => BinaryPrimitives.ReadUInt32LittleEndian(Span.Slice(BodyCrc32Offset, 4));
+
+		private uint ComputeHeaderCrc32() {
+			return Crc32.HashToUInt32(Span.Slice(0, HeaderSize));
+		}
+
+		private uint ComputeBodyCrc32() {
+			return Crc32.HashToUInt32(Span.Slice(BodyStart, (int)BodySize));
+		}
 
 		private static byte ComputeSum(ReadOnlySpan<byte> data) {
 			byte checksum = 0;
@@ -185,18 +202,30 @@ namespace AsmTool
 			os.WriteLine($"File: {filePath}");
 
 			var compHeaderChecksum = ComputeHeaderChecksum();
+			var compHeaderCrc32 = ComputeHeaderCrc32();
 			var compBodyChecksum = ComputeBodyChecksum();
+			var compBodyCrc32 = ComputeBodyCrc32();
 
 			os.WriteLine($"File Checksum [header]: 0x{HeaderChecksum:X2} (expected: 0x{compHeaderChecksum:X2})");
+			os.WriteLine($"File CRC32    [header]: 0x{HeaderCrc32:X8} (expected: 0x{compHeaderCrc32:X8})");
 			os.WriteLine($"File Checksum   [body]: 0x{BodyChecksum:X2} (expected: 0x{compBodyChecksum:X2})");
+			if (HasBodyCrc32) {
+				os.WriteLine($"File CRC32      [body]: 0x{BodyCrc32:X8} (expected: 0x{compBodyCrc32:X8})");
+			}
 
-			if (HeaderChecksum != compHeaderChecksum || BodyChecksum != compBodyChecksum) {
+			bool checksumOk = HeaderChecksum == compHeaderChecksum
+				&& HeaderCrc32 == compHeaderCrc32
+				&& BodyChecksum == compBodyChecksum
+				&& (!HasBodyCrc32 || BodyCrc32 == compBodyCrc32);
+
+			if (!checksumOk) {
 				os.WriteLine("!! WARNING: Checksum Mismatch");
 			} else {
 				os.WriteLine("Checksum OK");
 			}
 
 			os.WriteLine($"Signature: " + ReadStringSignature());
+			os.WriteLine($"FW Version: " + GetFirmwareVersionString());
 			os.WriteLine($"FW Name: " + GetFirmwareName());
 			var fwChipType = GetFirmwareChipType();
 			var fwChipName = fwChipType switch {
