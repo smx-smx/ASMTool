@@ -46,6 +46,9 @@ namespace AsmTool
 		[DllImport("asmiodll", CallingConvention = CallingConvention.StdCall, EntryPoint = "_PCI_Read_DWORD@16", ExactSpelling = true)]
 		public static extern UInt32 PCI_Read_DWORD(UInt32 busNumber, UInt32 deviceNumber, UInt32 functionNumber, UInt32 offset);
 
+		[DllImport("asmiodll", CallingConvention = CallingConvention.StdCall, EntryPoint = "_PCI_Write_DWORD@20", ExactSpelling = true)]
+		public static extern UInt32 PCI_Write_DWORD(UInt32 busNumber, UInt32 deviceNumber, UInt32 functionNumber, UInt32 offset, UInt32 value);
+
 
 		[DllImport("asmiodll", CallingConvention = CallingConvention.StdCall, EntryPoint = "_ReadCMD@16", ExactSpelling = true)]
 		public static extern UInt32 ReadCMD(UInt32 busNumber, UInt32 deviceNumber, UInt32 functionNumber, IntPtr bufPtr);
@@ -140,6 +143,7 @@ namespace AsmTool
 		public uint MapAsmIO(uint address, uint size) => AsmIODll.MapAsmIO(address, size);
 		public byte PCI_Read_BYTE(PCIAddress addr, uint offset) { EnsureDomainZero(addr); return AsmIODll.PCI_Read_BYTE(addr.Bus, addr.Device, addr.Function, offset); }
 		public uint PCI_Read_DWORD(PCIAddress addr, uint offset) { EnsureDomainZero(addr); return AsmIODll.PCI_Read_DWORD(addr.Bus, addr.Device, addr.Function, offset); }
+		public bool PCI_Write_DWORD(PCIAddress addr, uint offset, uint value) { EnsureDomainZero(addr); return AsmIODll.PCI_Write_DWORD(addr.Bus, addr.Device, addr.Function, offset, value) != 0; }
 		public bool PCI_Write_BYTE(PCIAddress addr, uint offset, byte value) { EnsureDomainZero(addr); return AsmIODll.PCI_Write_BYTE(addr.Bus, addr.Device, addr.Function, offset, value) != 0; }
 
 		public bool ReadCMD(PCIAddress addr, IntPtr bufPtr) { EnsureDomainZero(addr); return AsmIODll.ReadCMD(addr.Bus, addr.Device, addr.Function, bufPtr) != 0; }

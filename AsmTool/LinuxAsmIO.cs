@@ -44,6 +44,9 @@ namespace AsmTool
 		public static extern uint PCI_Read_DWORD(uint domain, uint busNumber, uint deviceNumber, uint functionNumber, uint offset);
 
 		[DllImport("libAsmIoLinux")]
+		public static extern int PCI_Write_DWORD(uint domain, uint busNumber, uint deviceNumber, uint functionNumber, uint offset, uint value);
+
+		[DllImport("libAsmIoLinux")]
 		public static extern int Wait_Read_Ready(uint domain, uint busNumber, uint deviceNumber, uint functionNumber);
 
 		[DllImport("libAsmIoLinux")]
@@ -104,6 +107,10 @@ namespace AsmTool
 
 		public uint PCI_Read_DWORD(PCIAddress addr, uint offset) {
 			return LinuxNativeIO.PCI_Read_DWORD(addr.Domain, addr.Bus, addr.Device, addr.Function, offset);
+		}
+
+		public bool PCI_Write_DWORD(PCIAddress addr, uint offset, uint value) {
+			return LinuxNativeIO.PCI_Write_DWORD(addr.Domain, addr.Bus, addr.Device, addr.Function, offset, value) == 0;
 		}
 
 		public bool PCI_Write_BYTE(PCIAddress addr, uint offset, byte value) {

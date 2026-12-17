@@ -140,6 +140,19 @@ int PCI_Write_BYTE(uint domain, uint bus, uint dev, uint func, uint offset, byte
     return ok ? 0 : -1;
 }
 
+int PCI_Write_DWORD(uint domain, uint bus, uint dev, uint func, uint offset, uint32_t value){
+    if(!pacc){
+        return -1;
+    }
+    struct pci_dev *pdev = pci_get_dev(pacc, (int)domain, (int)bus, (int)dev, (int)func);
+    if(!pdev){
+        return -1;
+    }
+    int ok = pci_write_long(pdev, offset, value);
+    pci_free_dev(pdev);
+    return ok ? 0 : -1;
+}
+
 static uint64_t monotonic_ms(void){
     struct timespec ts;
     if(clock_gettime(CLOCK_MONOTONIC, &ts) != 0){

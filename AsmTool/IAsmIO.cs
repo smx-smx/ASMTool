@@ -19,6 +19,7 @@ namespace AsmTool
 		byte PCI_Read_BYTE(PCIAddress addr, UInt32 offset);
 		bool PCI_Write_BYTE(PCIAddress addr, UInt32 offset, byte value);
 		UInt32 PCI_Read_DWORD(PCIAddress addr, UInt32 offset);
+		bool PCI_Write_DWORD(PCIAddress addr, UInt32 offset, UInt32 value);
 
 		bool ReadCMD(PCIAddress addr, IntPtr bufPtr);
 

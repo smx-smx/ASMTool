@@ -140,6 +140,10 @@ namespace AsmTool.Tests
 			var forceWrongCmd = RunCli("--force", "list");
 			Assert.NotEqual(0, forceWrongCmd.ExitCode);
 			Assert.Contains("--force", forceWrongCmd.Stderr);
+
+			var resetWrongCmd = RunCli("--reset", "list");
+			Assert.NotEqual(0, resetWrongCmd.ExitCode);
+			Assert.Contains("--reset", resetWrongCmd.Stderr);
 		}
 	}
 }

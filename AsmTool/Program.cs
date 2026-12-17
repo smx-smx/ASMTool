@@ -20,13 +20,15 @@ namespace AsmTool
 			output.WriteLine("Options:");
 			output.WriteLine("  -d, --device <[domain:]bus:dev.func>  Select a specific PCI device");
 			output.WriteLine("  -f, --force                           Skip firmware checksum and chip-type checks (flash_write)");
+			output.WriteLine("  --reset                               Soft-reset the controller 8051 after flashing (flash_write)");
 			output.WriteLine("  -h, --help                            Show this help message");
 			output.WriteLine();
 			output.WriteLine("Commands:");
 			output.WriteLine("  list                                       List detected ASMedia controllers");
 			output.WriteLine("  flash_info                                 Display detected SPI flash and running firmware info");
 			output.WriteLine("  flash_read [output.bin]                    Dump SPI flash firmware (default: dump.bin)");
-			output.WriteLine("  flash_write <firmware.bin> [--force]       Write and verify SPI flash firmware");
+			output.WriteLine("  flash_write <firmware.bin> [--force] [--reset]");
+			output.WriteLine("                                             Write and verify SPI flash firmware");
 			output.WriteLine("  mem_read [output.bin]                      Dump 8051 RAM (default: mem.bin)");
 			output.WriteLine("  fw_info <firmware.bin>                     Display firmware info (and chip rev if available)");
 			output.WriteLine("  fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]");
@@ -75,6 +77,7 @@ namespace AsmTool
 		public static int Run(string[] args, TextWriter stdout, TextWriter stderr, bool allowHardwareProbe = true) {
 			PCIAddress? selectedDevice = null;
 			bool force = false;
+			bool resetAfterFlash = false;
 			var positional = new List<string>();
 
 			for (int i = 0; i < args.Length; i++) {
@@ -85,6 +88,10 @@ namespace AsmTool
 				}
 				if (arg is "-f" or "--force") {
 					force = true;
+					continue;
+				}
+				if (arg == "--reset") {
+					resetAfterFlash = true;
 					continue;
 				}
 				if (arg is "-d" or "--device") {
@@ -125,6 +132,10 @@ namespace AsmTool
 			string command = positional[0];
 			if (force && command != "flash_write") {
 				stderr.WriteLine("Option --force is only supported with flash_write");
+				return 1;
+			}
+			if (resetAfterFlash && command != "flash_write") {
+				stderr.WriteLine("Option --reset is only supported with flash_write");
 				return 1;
 			}
 			try {
@@ -271,7 +282,7 @@ namespace AsmTool
 
 					case "flash_write": {
 						if (positional.Count != 2) {
-							stderr.WriteLine("Usage: AsmTool flash_write <firmware.bin> [--force]");
+							stderr.WriteLine("Usage: AsmTool flash_write <firmware.bin> [--force] [--reset]");
 							return 1;
 						}
 						string inputFile = positional[1];
@@ -292,7 +303,16 @@ namespace AsmTool
 							if (!dev.WriteFirmware(inputFile, force)) {
 								return 1;
 							}
-							stdout.WriteLine("Firmware write and verification succeeded. Reboot or power cycle to load the new firmware.");
+							if (resetAfterFlash) {
+								stdout.WriteLine("Resetting controller 8051 CPU...");
+								if (!dev.ResetDevice()) {
+									stderr.WriteLine("Controller soft reset failed. Reboot or power cycle to load the new firmware.");
+									return 1;
+								}
+								stdout.WriteLine("Firmware write, verification, and controller reset succeeded.");
+							} else {
+								stdout.WriteLine("Firmware write and verification succeeded. Reboot or power cycle to load the new firmware.");
+							}
 							return 0;
 						});
 					}

@@ -660,6 +660,44 @@ namespace AsmTool
 			}
 		}
 
+		public bool ResetDevice() {
+			if (!io.PCI_Write_BYTE(pcidev, 0xE0, 0)
+				|| !io.PCI_Write_DWORD(pcidev, 0xF0, 0)
+				|| !io.PCI_Write_DWORD(pcidev, 0xF4, 0)
+				|| !io.PCI_Write_DWORD(pcidev, 0xF8, 0)
+				|| !io.PCI_Write_DWORD(pcidev, 0xFC, 0)) {
+				Console.Error.WriteLine("Failed to clear PCI command registers before reset.");
+				return false;
+			}
+
+			(uint ramResetAddr, uint cpuResetAddr) = deviceId switch {
+				PID_2142 or PID_3142 or 0x214C or 0x3042 => (0x15040u, 0x15042u),
+				PID_3242 or 0x3241 => (0xF340u, 0x15042u),
+				_ => (0xF340u, 0xF342u)
+			};
+
+			if (!WriteMemory(ramResetAddr, new byte[] { 0x02 })) {
+				Console.Error.WriteLine($"Failed to write RAM reset register 0x{ramResetAddr:X}.");
+				return false;
+			}
+
+			byte[]? verify = ReadMemory(ramResetAddr, 1);
+			if (verify == null || verify[0] != 0x02) {
+				Console.Error.WriteLine($"RAM reset register verify failed at 0x{ramResetAddr:X} (read 0x{verify?[0]:X2}).");
+				return false;
+			}
+
+			Thread.Sleep(50);
+
+			if (!WriteMemory(cpuResetAddr, new byte[] { 0x01 })) {
+				Console.Error.WriteLine($"Failed to write CPU reset register 0x{cpuResetAddr:X}.");
+				return false;
+			}
+
+			Thread.Sleep(500);
+			return true;
+		}
+
 		public bool DumpMemory(string filename = "mem.bin") {
 			const int MEM_SIZE = 128 * 1024;
 			using var fh = new FileStream(filename,
