@@ -52,11 +52,20 @@ if(SEVENZIP_FOUND)
 		set(build_shorthash "local")
 	endif()
 
+	if(WIN32)
+		set(build_platform "windows")
+	elseif(APPLE)
+		set(build_platform "macos")
+	else()
+		set(build_platform "linux")
+	endif()
+	set(zip_file "${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}_${build_platform}.zip")
+
 	add_custom_target(create_zip
 		COMMENT "Compressing..."
-		COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}.zip
+		COMMAND ${CMAKE_COMMAND} -E rm -f ${zip_file}
 		COMMAND ${SEVENZIP_BIN} a
-			${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}.zip
+			${zip_file}
 			${asmtool_out_dir}/*
 	)
 	add_dependencies(create_zip AsmTool_proj)
