@@ -39,30 +39,37 @@ if(UNIX)
 endif()
 
 include(FindSevenZip)
-execute_process(
-	COMMAND git rev-parse HEAD
-	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-	OUTPUT_VARIABLE head_sha
-)
-string(SUBSTRING "${head_sha}" 0 10 build_shorthash)
+if(SEVENZIP_FOUND)
+	execute_process(
+		COMMAND git rev-parse --short=10 HEAD
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+		OUTPUT_VARIABLE build_shorthash
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+		RESULT_VARIABLE git_rc
+		ERROR_QUIET
+	)
+	if(NOT git_rc EQUAL 0 OR "${build_shorthash}" STREQUAL "")
+		set(build_shorthash "local")
+	endif()
 
-set(file_list
-	${asmtool_out_dir}/*
-)
-
-add_custom_target(create_zip
-	COMMENT "Compressing..."
-	COMMAND ${SEVENZIP_BIN} a
-		${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}.zip
-		${file_list}
-)
-add_dependencies(create_zip AsmTool_proj)
-if(UNIX)
-	add_dependencies(create_zip stage_native_lib)
+	add_custom_target(create_zip
+		COMMENT "Compressing..."
+		COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}.zip
+		COMMAND ${SEVENZIP_BIN} a
+			${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}.zip
+			${asmtool_out_dir}/*
+	)
+	add_dependencies(create_zip AsmTool_proj)
+	if(UNIX)
+		add_dependencies(create_zip stage_native_lib)
+	endif()
 endif()
 
 add_custom_target(main ALL)
-add_dependencies(main create_zip)
+add_dependencies(main AsmTool_proj)
 if(UNIX)
 	add_dependencies(main stage_native_lib)
+endif()
+if(SEVENZIP_FOUND)
+	add_dependencies(main create_zip)
 endif()
