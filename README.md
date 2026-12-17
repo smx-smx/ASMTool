@@ -37,13 +37,17 @@ Place all files next to the ASMTool executable (obtained by building this projec
 ## Commands
 ```sh
 AsmTool list                                            # List detected ASMedia controllers
+AsmTool flash_info                                      # Show running FW version, SPI flash ID, and write-protect state
 AsmTool flash_read [output.bin]                         # Dump SPI flash firmware (default: dump.bin)
+AsmTool flash_write <firmware.bin> [--force] [--reset]  # Write and verify SPI flash firmware
 AsmTool mem_read [output.bin]                           # Dump 8051 RAM (default: mem.bin)
 AsmTool fw_info <firmware.bin>                          # Inspect firmware image (and live chip rev if privileged)
 AsmTool fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]  # Patch chip type and recompute checksums/CRC-32s
 ```
 
 Use `-d <[domain:]bus:dev.func>` (e.g. `-d 06:00.0`) to select a specific controller when multiple ASMedia devices are present.
+
+`flash_write` validates the image checksums/CRC-32s and controller chip type before unlocking flash (pass `--force` to override). Always dump a backup with `flash_read` before flashing. Pass `--reset` to soft-reset the 8051 core after writing, or reboot/power-cycle to load the new firmware.
 
 # How to contribute?
 You can either extend this program and add new functionality, or
