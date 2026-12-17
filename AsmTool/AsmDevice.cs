@@ -181,19 +181,16 @@ namespace AsmTool
 		public unsafe bool DumpFirmware(string filename) {
 			uint num_reads = FIRMWARE_SIZE / 8;
 
-			BinaryWriter bw = new BinaryWriter(new FileStream(filename, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite));
+			using var fs = new FileStream(filename, FileMode.Create, FileAccess.Write, FileShare.Read);
+			using var bw = new BinaryWriter(fs);
 			for (uint i=0; i<num_reads; i++) {
 				if (!SPIReadQword(i * 8, out ulong qword)) {
-					Console.WriteLine($"Invalid SPI Read at offset {i * 8}");
+					Console.Error.WriteLine($"Invalid SPI Read at offset 0x{i * 8:X}");
 					return false;
 				}
-				//Console.WriteLine($"QW: {qword:X16}");
 				bw.Write(qword);
-				//break;
-				//Thread.Sleep(1000);
 			}
 
-			bw.Close();
 			return true;
 		}
 
@@ -225,22 +222,21 @@ namespace AsmTool
 			return true;
 		}
 
-		public void DumpMemory() {
-			var MEM_SIZE = 128*1024 ;
-			using var fh = new FileStream("mem.bin",
-				FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
-			fh.SetLength(0);
+		public bool DumpMemory(string filename = "mem.bin") {
+			const int MEM_SIZE = 128 * 1024;
+			using var fh = new FileStream(filename,
+				FileMode.Create, FileAccess.Write, FileShare.Read);
 
-			var wordSize = 4;
-			for (int i = 0; i < MEM_SIZE; i+=wordSize) {
+			const int wordSize = 4;
+			for (int i = 0; i < MEM_SIZE; i += wordSize) {
 				var data = ReadMemory((uint)i);
-				if (data != null) {
-					Console.WriteLine("writing");
-					fh.Write(data);
-				} else {
-					break;
+				if (data == null) {
+					Console.Error.WriteLine($"Failed to read memory at offset 0x{i:X}");
+					return false;
 				}
+				fh.Write(data);
 			}
+			return true;
 		}
 	}
 }
