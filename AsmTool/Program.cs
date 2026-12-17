@@ -6,85 +6,172 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 #endregion
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System;
+using System.IO;
 
 namespace AsmTool
 {
-	class Program
+	public class Program
 	{
-		static void Main(string[] args) {
-			if (args.Length > 0 && args[0] == "fw_set_type") {
-				var patchedFile = Path.Combine(
-					Path.GetDirectoryName(args[1]) ?? string.Empty,
-					Path.GetFileNameWithoutExtension(args[1]) + "_patched.bin"
-				);
-				File.Copy(args[1], patchedFile, true);
-				using var fw = new AsmFirmware(patchedFile, writable: true);
-				var newType = args[2] == "2142"
-					? AsmFirmwareChipType.Asm2142
-					: AsmFirmwareChipType.Asm3142;
-				Console.WriteLine($"Setting {newType}");
-				fw.SetChipType(newType);
-				return;
-			}
+		private static void PrintUsage(TextWriter output) {
+			output.WriteLine("Usage: AsmTool <command> [args]");
+			output.WriteLine();
+			output.WriteLine("Options:");
+			output.WriteLine("  -h, --help  Show this help message");
+			output.WriteLine();
+			output.WriteLine("Commands:");
+			output.WriteLine("  flash_read [output.bin]                    Dump SPI flash firmware (default: dump.bin)");
+			output.WriteLine("  mem_read [output.bin]                      Dump 8051 RAM (default: mem.bin)");
+			output.WriteLine("  fw_info <firmware.bin>                     Display firmware info (and chip rev if available)");
+			output.WriteLine("  fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]");
+			output.WriteLine("                                             Patch firmware chip type and update checksums/CRC-32s");
+		}
 
-			if (args.Length > 0 && args[0] == "fw_info") {
-				using var fw = new AsmFirmware(args[1]);
-				if (!Environment.IsPrivilegedProcess) {
-					fw.PrintInfo(null, Console.Out);
-					return;
-				}
-				IAsmIO? fwIo = null;
-				bool loaded = false;
-				try {
-					fwIo = AsmIOFactory.GetAsmIO();
-					fwIo.UnloadAsmIODriver();
-					loaded = fwIo.LoadAsmIODriver() == 1;
-					AsmDevice? fwDev = (loaded && AsmDevice.FindSupportedDevices(fwIo).Count > 0)
-						? new AsmDevice(fwIo)
-						: null;
-					fw.PrintInfo(fwDev, Console.Out);
-				} catch (DllNotFoundException) {
-					fw.PrintInfo(null, Console.Out);
-				} finally {
-					if (loaded && fwIo != null) {
-						fwIo.UnloadAsmIODriver();
-					}
-				}
-				return;
+		private static bool TryParseChipType(string value, out AsmFirmwareChipType chipType) {
+			switch (value) {
+				case "2142":
+					chipType = AsmFirmwareChipType.Asm2142;
+					return true;
+				case "3142":
+					chipType = AsmFirmwareChipType.Asm3142;
+					return true;
+				case "3242":
+					chipType = AsmFirmwareChipType.Asm3242;
+					return true;
+				default:
+					chipType = default;
+					return false;
 			}
+		}
 
+		private static int WithDriver(TextWriter stdout, TextWriter stderr, Func<IAsmIO, int> action) {
 			IAsmIO io = AsmIOFactory.GetAsmIO();
-
-			Console.WriteLine("Unloading ASM Driver...");
+			stdout.WriteLine("Unloading ASM Driver...");
 			io.UnloadAsmIODriver();
-			Console.WriteLine("Loading ASM Driver...");
-			if(io.LoadAsmIODriver() != 1) {
-				Console.Error.WriteLine("Failed to load ASM IO Driver");
-				return;
+			stdout.WriteLine("Loading ASM Driver...");
+			if (io.LoadAsmIODriver() != 1) {
+				stderr.WriteLine("Failed to load ASM IO Driver");
+				return 1;
+			}
+			try {
+				return action(io);
+			} finally {
+				io.UnloadAsmIODriver();
+			}
+		}
+
+		public static int Run(string[] args, TextWriter stdout, TextWriter stderr, bool allowHardwareProbe = true) {
+			if (args.Length == 0) {
+				PrintUsage(stderr);
+				return 1;
 			}
 
-			AsmDevice dev = new AsmDevice(io);
+			if (args[0] is "-h" or "--help") {
+				PrintUsage(stdout);
+				return 0;
+			}
 
-			if (args.Length > 0) {
-				switch (args[0]) {
-					case "mem_read":
-						dev.DumpMemory();
-						break;
-					case "flash_read":
+			string command = args[0];
+			try {
+				switch (command) {
+					case "fw_set_type": {
+						if (args.Length is < 3 or > 4) {
+							stderr.WriteLine("Usage: AsmTool fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]");
+							return 1;
+						}
+						string inputFile = args[1];
+						if (!TryParseChipType(args[2], out var newType)) {
+							stderr.WriteLine($"Unsupported chip type \"{args[2]}\" (expected 2142, 3142, or 3242)");
+							return 1;
+						}
+						string outputFile = args.Length == 4
+							? args[3]
+							: Path.Combine(
+								Path.GetDirectoryName(inputFile) ?? string.Empty,
+								Path.GetFileNameWithoutExtension(inputFile) + "_patched.bin"
+							);
+
+						if (!string.Equals(Path.GetFullPath(inputFile), Path.GetFullPath(outputFile), StringComparison.Ordinal)) {
+							File.Copy(inputFile, outputFile, true);
+						}
+
+						using var fw = new AsmFirmware(outputFile, writable: true);
+						stdout.WriteLine($"Setting {newType} -> {outputFile}");
+						fw.SetChipType(newType);
+						return 0;
+					}
+
+					case "fw_info": {
+						if (args.Length != 2) {
+							stderr.WriteLine("Usage: AsmTool fw_info <firmware.bin>");
+							return 1;
+						}
+						using var fw = new AsmFirmware(args[1]);
+						if (!allowHardwareProbe || !Environment.IsPrivilegedProcess) {
+							fw.PrintInfo(null, stdout);
+							return 0;
+						}
+
+						IAsmIO? io = null;
+						bool driverLoaded = false;
+						try {
+							io = AsmIOFactory.GetAsmIO();
+							io.UnloadAsmIODriver();
+							driverLoaded = io.LoadAsmIODriver() == 1;
+							AsmDevice? dev = (driverLoaded && AsmDevice.FindSupportedDevices(io).Count > 0)
+								? new AsmDevice(io)
+								: null;
+							fw.PrintInfo(dev, stdout);
+							return 0;
+						} catch (DllNotFoundException) {
+							fw.PrintInfo(null, stdout);
+							return 0;
+						} finally {
+							if (driverLoaded && io != null) {
+								io.UnloadAsmIODriver();
+							}
+						}
+					}
+
+					case "mem_read": {
+						if (args.Length > 2) {
+							stderr.WriteLine("Usage: AsmTool mem_read [output.bin]");
+							return 1;
+						}
+						string outputFile = args.Length == 2 ? args[1] : "mem.bin";
+						return WithDriver(stdout, stderr, io => {
+							var dev = new AsmDevice(io);
+							stdout.WriteLine($"Dumping memory to {outputFile}...");
+							return dev.DumpMemory(outputFile) ? 0 : 1;
+						});
+					}
+
+					case "flash_read": {
+						if (args.Length > 2) {
+							stderr.WriteLine("Usage: AsmTool flash_read [output.bin]");
+							return 1;
+						}
+						string outputFile = args.Length == 2 ? args[1] : "dump.bin";
+						return WithDriver(stdout, stderr, io => {
+							var dev = new AsmDevice(io);
+							stdout.WriteLine($"Dumping firmware to {outputFile}...");
+							return dev.DumpFirmware(outputFile) ? 0 : 1;
+						});
+					}
+
 					default:
-						Console.WriteLine("Dumping firmware...");
-						dev.DumpFirmware("dump.bin");
-						break;
+						stderr.WriteLine($"Unknown command: {command}");
+						PrintUsage(stderr);
+						return 1;
 				}
+			} catch (Exception ex) {
+				stderr.WriteLine($"Error: {ex.Message}");
+				return 1;
 			}
+		}
 
-			io.UnloadAsmIODriver();
+		public static int Main(string[] args) {
+			return Run(args, Console.Out, Console.Error);
 		}
 	}
 }
