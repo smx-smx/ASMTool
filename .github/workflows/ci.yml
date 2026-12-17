@@ -16,12 +16,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -44,7 +44,7 @@ jobs:
           ./build/AsmTool/net8.0/AsmTool --help
 
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: asmtool-linux
           path: build/AsmTool-*_linux.zip
@@ -55,15 +55,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Setup .NET (x86)
-        uses: actions/setup-dotnet@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
-          architecture: x86
 
       - name: Configure and build
         shell: pwsh
@@ -87,11 +86,15 @@ jobs:
             throw ("Expected x86 PE32 (0x014C), got 0x{0:X4}" -f $machine)
           }
           Write-Host "Verified PE32 (i386): $exe"
+          Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue
+          if (Test-Path "C:\Program Files (x86)\dotnet") {
+            $env:DOTNET_ROOT_X86 = "C:\Program Files (x86)\dotnet"
+          }
           & $exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: asmtool-windows
           path: build/AsmTool-*_windows.zip
@@ -106,7 +109,7 @@ jobs:
       contents: write
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
