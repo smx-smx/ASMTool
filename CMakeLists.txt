@@ -3,9 +3,6 @@ list(INSERT CMAKE_MODULE_PATH 0 "${CMAKE_SOURCE_DIR}/cmake")
 find_package(Dotnet 2.0 REQUIRED)
 
 project(AsmTool NONE)
-if(WIN32)
-	set(REKO_COMPILER "Visual Studio 17 2022")
-endif()
 
 set(target_platform "")
 if(WIN32)
@@ -13,16 +10,24 @@ if(WIN32)
 	set(target_platform PLATFORM x86)
 endif()
 
-ADD_DOTNET(${CMAKE_SOURCE_DIR}/AsmTool.sln
+set(build_config "")
+if(CMAKE_BUILD_TYPE)
+	set(build_config CONFIG ${CMAKE_BUILD_TYPE})
+endif()
+
+ADD_DOTNET(${CMAKE_SOURCE_DIR}/AsmTool/AsmTool.csproj
 	${target_platform}
-	CONFIG ${CMAKE_BUILD_TYPE}
-	TARGET_NAME AsmTool_sln
+	${build_config}
+	TARGET_NAME AsmTool_proj
 )
+
+enable_testing()
+TEST_DOTNET(${CMAKE_SOURCE_DIR}/AsmTool.Tests/AsmTool.Tests.csproj)
 
 if(UNIX)
 	enable_language(C)
 	add_subdirectory(AsmTool/Linux)
-	add_dependencies(AsmTool_sln AsmIoLinux)
+	add_dependencies(AsmTool_proj AsmIoLinux)
 endif()
 
 include(FindSevenZip)
@@ -48,7 +53,7 @@ add_custom_target(create_zip
 		${CMAKE_BINARY_DIR}/AsmTool-${build_shorthash}.zip
 		${file_list}
 )
-add_dependencies(create_zip AsmTool_sln)
+add_dependencies(create_zip AsmTool_proj)
 
 
 add_custom_target(main ALL)
