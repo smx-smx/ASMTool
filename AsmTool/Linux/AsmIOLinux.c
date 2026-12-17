@@ -1,9 +1,11 @@
 /**
  * Copyright (C) 2019 Stefano Moioli <smxdev4@gmail.com>
  */
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <time.h>
 #include <pci/pci.h>
 
 typedef unsigned int uint;
@@ -35,6 +37,9 @@ struct AsmPacket {
 #define READ_BIT_FLAG 1
 // write is exclusive
 #define WRITE_BIT_FLAG 2
+
+#define WAIT_TIMEOUT_MS 3000
+#define WAIT_FF_LIMIT 10
 
 static struct pci_access *pacc = NULL;
 
@@ -100,34 +105,51 @@ uint PCI_Write_BYTE(uint bus, uint dev, uint func, uint offset, byte value){
     return ok ? 0 : -1;
 }
 
-static uint wait_read_ready_dev(struct pci_dev *pdev){
-    byte flag;
-    int cnt = 0;
+static uint64_t monotonic_ms(void){
+    struct timespec ts;
+    if(clock_gettime(CLOCK_MONOTONIC, &ts) != 0){
+        return 0;
+    }
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
+}
 
-    for(;cnt < 20000; cnt++){
-        for(
-            flag = pci_read_byte(pdev, ASM_REG_CTRL);;
-            cnt++, flag = pci_read_byte(pdev, ASM_REG_CTRL)
-        ){
-            if(flag == 0xFF){
-                if(++cnt >= 10)
-                    return -2;
+static int wait_ctrl_flag(struct pci_dev *pdev, byte mask, int expect_set){
+    int ff_count = 0;
+    uint64_t start_ms = monotonic_ms();
+
+    for(;;){
+        byte flag = pci_read_byte(pdev, ASM_REG_CTRL);
+        if(flag == 0xFF){
+            if(++ff_count > WAIT_FF_LIMIT){
+                return -2;
             }
+            continue;
+        }
 
-            if(!(flag & READ_BIT_FLAG))
-                break;
-
-            flag = pci_read_byte(pdev, ASM_REG_CTRL);
-            if(flag & READ_BIT_FLAG){
+        if(((flag & mask) != 0) == expect_set){
+            byte confirm = pci_read_byte(pdev, ASM_REG_CTRL);
+            if(confirm == 0xFF){
+                if(++ff_count > WAIT_FF_LIMIT){
+                    return -2;
+                }
+                continue;
+            }
+            if(((confirm & mask) != 0) == expect_set){
                 return 0;
             }
         }
-    }
 
-    return -1;
+        if(monotonic_ms() - start_ms >= WAIT_TIMEOUT_MS){
+            return -1;
+        }
+    }
 }
 
-uint Wait_Read_Ready(uint bus, uint dev, uint func){
+static int wait_read_ready_dev(struct pci_dev *pdev){
+    return wait_ctrl_flag(pdev, READ_BIT_FLAG, 1);
+}
+
+int Wait_Read_Ready(uint bus, uint dev, uint func){
     if(!pacc){
         return -1;
     }
@@ -135,39 +157,16 @@ uint Wait_Read_Ready(uint bus, uint dev, uint func){
     if(!pdev){
         return -1;
     }
-    uint rc = wait_read_ready_dev(pdev);
+    int rc = wait_read_ready_dev(pdev);
     pci_free_dev(pdev);
     return rc;
 }
 
-static uint wait_write_ready_dev(struct pci_dev *pdev){
-    byte flag;
-    int cnt = 0;
-
-    for(;cnt < 20000; cnt++){
-        for(
-            flag = pci_read_byte(pdev, ASM_REG_CTRL);;
-            cnt++, flag = pci_read_byte(pdev, ASM_REG_CTRL)
-        ){
-            if(flag == 0xFF){
-                if(++cnt >= 10)
-                    return -2;
-            }
-
-            if(flag & WRITE_BIT_FLAG)
-                break;
-
-            flag = pci_read_byte(pdev, ASM_REG_CTRL);
-            if(!(flag & WRITE_BIT_FLAG)){
-                return 0;
-            }
-        }
-    }
-
-    return -1;
+static int wait_write_ready_dev(struct pci_dev *pdev){
+    return wait_ctrl_flag(pdev, WRITE_BIT_FLAG, 0);
 }
 
-uint Wait_Write_Ready(uint bus, uint dev, uint func){
+int Wait_Write_Ready(uint bus, uint dev, uint func){
     if(!pacc){
         return -1;
     }
@@ -175,7 +174,7 @@ uint Wait_Write_Ready(uint bus, uint dev, uint func){
     if(!pdev){
         return -1;
     }
-    uint rc = wait_write_ready_dev(pdev);
+    int rc = wait_write_ready_dev(pdev);
     pci_free_dev(pdev);
     return rc;
 }
@@ -234,7 +233,7 @@ uint WriteCmdALL(
     );
 
     int rc;
-    if((rc = (int)wait_write_ready_dev(pdev)) < 0){
+    if((rc = wait_write_ready_dev(pdev)) < 0){
         DPRINTF("Wait_Write_Ready failed! (rc=%d)\n", rc);
         pci_free_dev(pdev);
         return rc;
@@ -245,7 +244,7 @@ uint WriteCmdALL(
         return rc;
     }
 
-    if((rc = (int)wait_write_ready_dev(pdev)) < 0){
+    if((rc = wait_write_ready_dev(pdev)) < 0){
         DPRINTF("Wait_Write_Ready failed (awaiting first command)! (rc=%d)\n", rc);
         pci_free_dev(pdev);
         return rc;
