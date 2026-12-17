@@ -19,12 +19,14 @@ namespace AsmTool
 			output.WriteLine();
 			output.WriteLine("Options:");
 			output.WriteLine("  -d, --device <[domain:]bus:dev.func>  Select a specific PCI device");
+			output.WriteLine("  -f, --force                           Skip firmware checksum and chip-type checks (flash_write)");
 			output.WriteLine("  -h, --help                            Show this help message");
 			output.WriteLine();
 			output.WriteLine("Commands:");
 			output.WriteLine("  list                                       List detected ASMedia controllers");
 			output.WriteLine("  flash_info                                 Display detected SPI flash and running firmware info");
 			output.WriteLine("  flash_read [output.bin]                    Dump SPI flash firmware (default: dump.bin)");
+			output.WriteLine("  flash_write <firmware.bin> [--force]       Write and verify SPI flash firmware");
 			output.WriteLine("  mem_read [output.bin]                      Dump 8051 RAM (default: mem.bin)");
 			output.WriteLine("  fw_info <firmware.bin>                     Display firmware info (and chip rev if available)");
 			output.WriteLine("  fw_set_type <firmware.bin> <2142|3142|3242> [output.bin]");
@@ -72,6 +74,7 @@ namespace AsmTool
 
 		public static int Run(string[] args, TextWriter stdout, TextWriter stderr, bool allowHardwareProbe = true) {
 			PCIAddress? selectedDevice = null;
+			bool force = false;
 			var positional = new List<string>();
 
 			for (int i = 0; i < args.Length; i++) {
@@ -79,6 +82,10 @@ namespace AsmTool
 				if (arg is "-h" or "--help") {
 					PrintUsage(stdout);
 					return 0;
+				}
+				if (arg is "-f" or "--force") {
+					force = true;
+					continue;
 				}
 				if (arg is "-d" or "--device") {
 					if (i + 1 >= args.Length) {
@@ -116,6 +123,10 @@ namespace AsmTool
 			}
 
 			string command = positional[0];
+			if (force && command != "flash_write") {
+				stderr.WriteLine("Option --force is only supported with flash_write");
+				return 1;
+			}
 			try {
 				switch (command) {
 					case "fw_set_type": {
@@ -255,6 +266,34 @@ namespace AsmTool
 							var dev = OpenDevice(io, selectedDevice);
 							stdout.WriteLine($"Dumping firmware to {outputFile}...");
 							return dev.DumpFirmware(outputFile) ? 0 : 1;
+						});
+					}
+
+					case "flash_write": {
+						if (positional.Count != 2) {
+							stderr.WriteLine("Usage: AsmTool flash_write <firmware.bin> [--force]");
+							return 1;
+						}
+						string inputFile = positional[1];
+						if (!File.Exists(inputFile)) {
+							stderr.WriteLine($"Firmware file not found: {inputFile}");
+							return 1;
+						}
+						if (!force) {
+							using var fw = new AsmFirmware(inputFile);
+							if (!fw.IsChecksumValid) {
+								stderr.WriteLine("Firmware checksum/CRC-32 verification failed (use --force to override).");
+								return 1;
+							}
+						}
+						return WithDriver(stdout, stderr, io => {
+							var dev = OpenDevice(io, selectedDevice);
+							stdout.WriteLine($"Writing firmware from {inputFile}...");
+							if (!dev.WriteFirmware(inputFile, force)) {
+								return 1;
+							}
+							stdout.WriteLine("Firmware write and verification succeeded. Reboot or power cycle to load the new firmware.");
+							return 0;
 						});
 					}
 

@@ -117,5 +117,29 @@ namespace AsmTool.Tests
 			var origInfo = RunCli("fw_info", fwPath);
 			Assert.Contains("Chip: 0x70: ASM3142", origInfo.Stdout);
 		}
+
+		[Fact]
+		public void FlashWrite_RejectsMissingOrCorruptImagesOffline() {
+			var missingArg = RunCli("flash_write");
+			Assert.NotEqual(0, missingArg.ExitCode);
+			Assert.Contains("Usage: AsmTool flash_write", missingArg.Stderr);
+
+			var missingFile = RunCli("flash_write", Path.Combine(tempDir, "does_not_exist.bin"));
+			Assert.NotEqual(0, missingFile.ExitCode);
+			Assert.Contains("not found", missingFile.Stderr);
+
+			string fwPath = CreateSampleFirmware("tampered.bin");
+			byte[] raw = File.ReadAllBytes(fwPath);
+			raw[0x50] ^= 0xFF;
+			File.WriteAllBytes(fwPath, raw);
+
+			var badChecksum = RunCli("flash_write", fwPath);
+			Assert.NotEqual(0, badChecksum.ExitCode);
+			Assert.Contains("checksum/CRC-32 verification failed", badChecksum.Stderr);
+
+			var forceWrongCmd = RunCli("--force", "list");
+			Assert.NotEqual(0, forceWrongCmd.ExitCode);
+			Assert.Contains("--force", forceWrongCmd.Stderr);
+		}
 	}
 }

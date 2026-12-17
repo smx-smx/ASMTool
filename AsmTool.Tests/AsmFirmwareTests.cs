@@ -226,5 +226,34 @@ namespace AsmTool.Tests
 			string truncated = WriteTempImage("truncated.bin", new byte[10]);
 			Assert.Throws<InvalidDataException>(() => new AsmFirmware(truncated));
 		}
+
+		[Fact]
+		public void IntegrityAndChipMatch_ValidateImageBeforeFlashing() {
+			byte[] valid2142 = CreateFirmwareImage(chipType: (byte)AsmFirmwareChipType.Asm2142);
+			using (var fw = new AsmFirmware(WriteTempImage("valid_2142.bin", valid2142))) {
+				Assert.True(fw.IsChecksumValid);
+				Assert.True(fw.MatchesDeviceId(AsmDevice.PID_2142));
+				Assert.False(fw.MatchesDeviceId(AsmDevice.PID_3142));
+				Assert.False(fw.MatchesDeviceId(AsmDevice.PID_3242));
+			}
+
+			byte[] valid3242 = CreateFirmwareImage(
+				magic: "2324A_RCFG",
+				chipType: (byte)AsmFirmwareChipType.Asm3242,
+				fwName: "2324A_FW",
+				footer: "2324A_FW"
+			);
+			using (var fw = new AsmFirmware(WriteTempImage("valid_3242.bin", valid3242))) {
+				Assert.True(fw.IsChecksumValid);
+				Assert.True(fw.MatchesDeviceId(AsmDevice.PID_3242));
+				Assert.False(fw.MatchesDeviceId(AsmDevice.PID_2142));
+			}
+
+			byte[] corrupt = CreateFirmwareImage();
+			corrupt[0x50] ^= 0x01;
+			using (var fw = new AsmFirmware(WriteTempImage("corrupt.bin", corrupt))) {
+				Assert.False(fw.IsChecksumValid);
+			}
+		}
 	}
 }

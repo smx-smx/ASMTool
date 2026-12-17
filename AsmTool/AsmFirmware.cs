@@ -195,6 +195,28 @@ namespace AsmTool
 			return ComputeSum(Span.Slice(0, HeaderSize));
 		}
 
+		public byte FirmwareChipId => GetFirmwareChipId();
+		public string FirmwareVersionString => GetFirmwareVersionString();
+		public string Signature => ReadStringSignature();
+
+		public bool IsChecksumValid =>
+			HeaderChecksum == ComputeHeaderChecksum()
+			&& HeaderCrc32 == ComputeHeaderCrc32()
+			&& BodyChecksum == ComputeBodyChecksum()
+			&& (!HasBodyCrc32 || BodyCrc32 == ComputeBodyCrc32());
+
+		public static uint? ExpectedDeviceIdForChipType(byte chipId) => (AsmFirmwareChipType)chipId switch {
+			AsmFirmwareChipType.Asm2142 => AsmDevice.PID_2142,
+			AsmFirmwareChipType.Asm3142 => AsmDevice.PID_3142,
+			AsmFirmwareChipType.Asm3242 => AsmDevice.PID_3242,
+			_ => null
+		};
+
+		public bool MatchesDeviceId(uint deviceId) {
+			uint? expected = ExpectedDeviceIdForChipType(FirmwareChipId);
+			return expected.HasValue && expected.Value == deviceId;
+		}
+
 		public void PrintInfo(AsmDevice? dev, TextWriter os) {
 			os.WriteLine("==== File Info ====");
 			os.WriteLine($"File: {filePath}");

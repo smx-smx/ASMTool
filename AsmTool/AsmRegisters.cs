@@ -12,10 +12,16 @@ namespace AsmTool
 	/// byte0 of internal register
 	/// </summary>
 	public enum ASMIOCommand : uint {
-		Read = 0x40,
-		SectorErase = 0x30,
+		SpiWriteStart = 0x11,
+		SpiInstruction = 0x19,
+		SpiSetPageSize = 0x1B,
+		SpiWriteSR = 0x1C,
+		SpiWriteStartSst = 0x1D,
 		SectorWrite = 0x1E,
+		SpiWriteEnd = 0x1F,
 		Write = 0x23,
+		SectorErase = 0x30,
+		Read = 0x40,
 		// read status register
 		ReadSR = 0x4C
 	}

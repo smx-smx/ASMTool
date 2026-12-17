@@ -7,6 +7,7 @@
  */
 #endregion
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -138,11 +139,17 @@ namespace AsmTool
 			);
 		}
 
-		private bool WaitWrite() {
-			if(io.Wait_Write_Ready(pcidev) < 0) {
-				return false;
+		private bool WaitWrite(int maxAttempts = 1) {
+			for (int attempt = 0; attempt < maxAttempts; attempt++) {
+				int rc = io.Wait_Write_Ready(pcidev);
+				if (rc == 0) {
+					return true;
+				}
+				if (rc != -1) {
+					return false;
+				}
 			}
-			return true;
+			return false;
 		}
 		
 		public unsafe bool WriteMemory(uint address, byte[] bytes) {
@@ -343,6 +350,314 @@ namespace AsmTool
 			qword = ((ulong)(pkt.Data2) << 32) | pkt.Data1;
 
 			return true;
+		}
+
+		public bool SetSpiPageSize(byte pageSize) {
+			var reg = BuildAsmCommand(ASMIOCommand.SpiSetPageSize, ASMIOFunction.Flash, 1);
+			return WriteRegister(reg, 0, pageSize, 0) && WaitWrite();
+		}
+
+		public bool SendSpiInstruction(byte opcode) {
+			var reg = BuildAsmCommand(ASMIOCommand.SpiInstruction, ASMIOFunction.Flash, 1);
+			return WriteRegister(reg, 0, opcode, 0) && WaitWrite();
+		}
+
+		public bool SetSpiWriteProtect(bool enable) {
+			const byte SPI_CMD_WREN = 0x06;
+			const byte SPI_CMD_WRDI = 0x04;
+
+			if (!SendSpiInstruction(SPI_CMD_WREN)) {
+				Console.Error.WriteLine("Failed to send SPI WREN instruction.");
+				return false;
+			}
+			Thread.Sleep(200);
+
+			uint ctrlByte = enable ? 0x9Cu : 0x00u;
+			uint wrsrVal = (ctrlByte << 8) | 0x0301u;
+			var reg = BuildAsmCommand(ASMIOCommand.SpiWriteSR, ASMIOFunction.Flash, 2);
+			if (!WriteRegister(reg, 0, wrsrVal, 0) || !WaitWrite()) {
+				Console.Error.WriteLine("Failed to write SPI status register.");
+				return false;
+			}
+			Thread.Sleep(200);
+
+			if (enable) {
+				if (!SendSpiInstruction(SPI_CMD_WRDI)) {
+					Console.Error.WriteLine("Warning: failed to send SPI WRDI instruction.");
+				}
+				Thread.Sleep(200);
+			}
+
+			byte? sr = ReadSpiStatusRegister();
+			if (sr.HasValue) {
+				if (!enable && (sr.Value & 0x9C) != 0) {
+					Console.Error.WriteLine($"SPI write protection is still enabled after WRSR (SR=0x{sr.Value:X2}).");
+					return false;
+				}
+				if (enable && (sr.Value & 0x9C) == 0) {
+					Console.Error.WriteLine($"Warning: SPI write protection bits did not set after WRSR (SR=0x{sr.Value:X2}).");
+				}
+			}
+
+			return true;
+		}
+
+		public SpiRomInfo? InitSpiRom() {
+			if (!SetSpiPageSize(128)) {
+				Console.Error.WriteLine("Failed to set default SPI page size (128).");
+				return null;
+			}
+
+			var rom = ProbeSpiRom();
+			if (rom == null) {
+				Console.Error.WriteLine("Failed to identify SPI flash chip.");
+				return null;
+			}
+
+			if (rom.RequiresSmallPageSize) {
+				if (!SetSpiPageSize(32)) {
+					Console.Error.WriteLine("Failed to set small SPI page size (32).");
+					return null;
+				}
+			}
+
+			return rom;
+		}
+
+		public bool EraseSpiRange(SpiRomInfo rom, uint offset, int length, int retry = 0) {
+			if (length <= 0) {
+				throw new ArgumentOutOfRangeException(nameof(length), "Erase length must be positive.");
+			}
+			int sectorSize = rom.SectorSize;
+			if (offset % (uint)sectorSize != 0) {
+				Console.Error.WriteLine($"Erase offset 0x{offset:X} is not aligned to sector size 0x{sectorSize:X}.");
+				return false;
+			}
+			if ((ulong)offset + (ulong)length > (ulong)rom.SizeBytes) {
+				Console.Error.WriteLine($"Erase range 0x{offset:X}..0x{offset + (uint)length:X} exceeds flash size 0x{rom.SizeBytes:X}.");
+				return false;
+			}
+
+			int totalSectors = (length + sectorSize - 1) / sectorSize;
+			int maxBatch = rom.IsSlowErase ? 8 : 16;
+			uint romInfo1 = rom.RomInfo1;
+			uint romInfo2 = rom.RomInfo2;
+
+			int erased = 0;
+			uint curOffset = offset;
+			while (erased < totalSectors) {
+				int batch = Math.Min(totalSectors - erased, maxBatch);
+				if (rom.IsSlowErase && totalSectors > 1 && batch == totalSectors) {
+					batch = totalSectors / 2;
+				}
+
+				var reg = BuildAsmCommand(ASMIOCommand.SectorErase, ASMIOFunction.Flash, (byte)batch);
+				if (!WriteRegister(reg, curOffset, romInfo1, romInfo2) || !WaitWrite(maxAttempts: 5)) {
+					Console.Error.WriteLine($"SPI sector erase failed at offset 0x{curOffset:X} (sectors={batch}).");
+					return false;
+				}
+
+				erased += batch;
+				curOffset += (uint)(batch * sectorSize);
+
+				if (rom.IsSlowErase && erased < totalSectors) {
+					Thread.Sleep(5 * rom.EraseDelay * (retry + 1));
+				}
+			}
+
+			Thread.Sleep(500);
+			return true;
+		}
+
+		public bool WriteSpiSection(SpiRomInfo rom, uint offset, ReadOnlySpan<byte> data, int retry = 0) {
+			if (data.IsEmpty) {
+				return true;
+			}
+			if ((ulong)offset + (ulong)data.Length > (ulong)rom.SizeBytes) {
+				Console.Error.WriteLine($"Write range 0x{offset:X}..0x{offset + (uint)data.Length:X} exceeds flash size 0x{rom.SizeBytes:X}.");
+				return false;
+			}
+
+			if (rom.IsSst) {
+				byte[]? ram = ReadMemory(0xF341, 1);
+				if (ram == null) {
+					Console.Error.WriteLine("Failed to read 8051 RAM 0xF341 for SST flash write.");
+					return false;
+				}
+				uint sstParam = (uint)((retry << 7) + ((ram[0] & 2) != 0 ? 128 : 240));
+				var startReg = BuildAsmCommand(ASMIOCommand.SpiWriteStartSst, ASMIOFunction.Flash, 0);
+				if (!WriteRegister(startReg, offset, sstParam, 0) || !WaitWrite()) {
+					Console.Error.WriteLine($"SST SPI write start failed at offset 0x{offset:X}.");
+					return false;
+				}
+			} else {
+				var startReg = BuildAsmCommand(ASMIOCommand.SpiWriteStart, ASMIOFunction.Flash, 0);
+				if (!WriteRegister(startReg, offset, 0, 0) || !WaitWrite()) {
+					Console.Error.WriteLine($"SPI write start failed at offset 0x{offset:X}.");
+					return false;
+				}
+			}
+
+			var writeReg = BuildAsmCommand(ASMIOCommand.SectorWrite, ASMIOFunction.Flash, 8);
+			int pos = 0;
+			int remaining = data.Length;
+			while (remaining > 8) {
+				uint word0 = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(pos, 4));
+				uint word1 = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(pos + 4, 4));
+				uint curOffset = offset + (uint)pos;
+				if (!WriteRegister(writeReg, curOffset, word0, word1) || !WaitWrite()) {
+					Console.Error.WriteLine($"SPI write failed at offset 0x{curOffset:X}.");
+					return false;
+				}
+				pos += 8;
+				remaining -= 8;
+			}
+
+			Span<byte> tail = stackalloc byte[8];
+			data.Slice(pos, remaining).CopyTo(tail);
+			uint tailWord0 = BinaryPrimitives.ReadUInt32LittleEndian(tail.Slice(0, 4));
+			uint tailWord1 = BinaryPrimitives.ReadUInt32LittleEndian(tail.Slice(4, 4));
+			uint endOffset = offset + (uint)pos;
+			var endReg = BuildAsmCommand(ASMIOCommand.SpiWriteEnd, ASMIOFunction.Flash, (byte)remaining);
+			if (!WriteRegister(endReg, endOffset, tailWord0, tailWord1) || !WaitWrite()) {
+				Console.Error.WriteLine($"SPI write end failed at offset 0x{endOffset:X}.");
+				return false;
+			}
+
+			return true;
+		}
+
+		public bool VerifySpiRange(uint offset, ReadOnlySpan<byte> expected) {
+			Span<byte> actualBuf = stackalloc byte[8];
+			for (int pos = 0; pos < expected.Length; pos += 8) {
+				uint curOffset = offset + (uint)pos;
+				ulong qword = 0;
+				bool readOk = false;
+				for (int attempt = 0; attempt < 3; attempt++) {
+					if (SPIReadQword(curOffset, out qword)) {
+						readOk = true;
+						break;
+					}
+					Thread.Sleep(10);
+				}
+				if (!readOk) {
+					Console.Error.WriteLine($"SPI verify read failed at offset 0x{curOffset:X}.");
+					return false;
+				}
+
+				BinaryPrimitives.WriteUInt64LittleEndian(actualBuf, qword);
+				int cmpLen = Math.Min(8, expected.Length - pos);
+				for (int i = 0; i < cmpLen; i++) {
+					if (actualBuf[i] != expected[pos + i]) {
+						Console.Error.WriteLine(
+							$"SPI verify mismatch at offset 0x{curOffset + (uint)i:X}: expected 0x{expected[pos + i]:X2}, read 0x{actualBuf[i]:X2}.");
+						return false;
+					}
+				}
+			}
+
+			return true;
+		}
+
+		public bool WriteSpiRange(SpiRomInfo rom, uint offset, ReadOnlySpan<byte> data, int maxRetries = 3) {
+			if (data.IsEmpty) {
+				return true;
+			}
+			int sectionMax = rom.SectorUnits << 16;
+			int written = 0;
+			while (written < data.Length) {
+				int chunkLen = Math.Min(sectionMax, data.Length - written);
+				uint chunkOffset = offset + (uint)written;
+				ReadOnlySpan<byte> chunk = data.Slice(written, chunkLen);
+
+				bool ok = false;
+				for (int retry = 0; retry < maxRetries; retry++) {
+					if (retry > 0) {
+						Console.Error.WriteLine($"Retrying section 0x{chunkOffset:X5}..0x{chunkOffset + (uint)chunkLen - 1:X5} (attempt {retry + 1}/{maxRetries})...");
+						Thread.Sleep(200);
+					}
+
+					Console.Write($"Section 0x{chunkOffset:X5}..0x{chunkOffset + (uint)chunkLen - 1:X5}: erasing...");
+					if (!EraseSpiRange(rom, chunkOffset, chunkLen, retry)) {
+						Console.WriteLine(" FAILED");
+						continue;
+					}
+					Thread.Sleep(500);
+
+					Console.Write(" writing...");
+					if (!WriteSpiSection(rom, chunkOffset, chunk, retry)) {
+						Console.WriteLine(" FAILED");
+						continue;
+					}
+
+					Console.Write(" verifying...");
+					if (!VerifySpiRange(chunkOffset, chunk)) {
+						Console.WriteLine(" FAILED");
+						continue;
+					}
+
+					Console.WriteLine(" OK");
+					ok = true;
+					break;
+				}
+
+				if (!ok) {
+					return false;
+				}
+
+				written += chunkLen;
+			}
+
+			return true;
+		}
+
+		public bool WriteFirmware(string filename, bool force = false) {
+			if (!File.Exists(filename)) {
+				Console.Error.WriteLine($"Firmware file not found: {filename}");
+				return false;
+			}
+
+			if (!force) {
+				using var fw = new AsmFirmware(filename);
+				if (!fw.IsChecksumValid) {
+					Console.Error.WriteLine("Firmware checksum/CRC-32 verification failed (use --force to override).");
+					return false;
+				}
+				if (!fw.MatchesDeviceId(deviceId)) {
+					Console.Error.WriteLine(
+						$"Firmware chip type 0x{fw.FirmwareChipId:X2} ({fw.FirmwareVersionString}) does not match controller {GetChipName(deviceId)} (0x{deviceId:X4}); use fw_set_type or --force to override.");
+					return false;
+				}
+				Console.WriteLine($"Firmware image: {fw.FirmwareVersionString} ({fw.Signature})");
+			}
+
+			byte[] image = File.ReadAllBytes(filename);
+			if (image.Length == 0) {
+				Console.Error.WriteLine("Firmware file is empty.");
+				return false;
+			}
+
+			var rom = InitSpiRom();
+			if (rom == null) {
+				return false;
+			}
+
+			Console.WriteLine($"SPI Flash ID: {rom.IdString} ({rom.SizeBytes / 1024} KB, sector size: {rom.SectorSize / 1024} KB)");
+			if (image.Length > rom.SizeBytes) {
+				Console.Error.WriteLine($"Firmware image ({image.Length} bytes) exceeds SPI flash capacity ({rom.SizeBytes} bytes).");
+				return false;
+			}
+
+			if (!SetSpiWriteProtect(false)) {
+				return false;
+			}
+
+			try {
+				return WriteSpiRange(rom, 0, image);
+			} finally {
+				Console.WriteLine("Re-enabling SPI write protection...");
+				SetSpiWriteProtect(true);
+			}
 		}
 
 		public bool DumpMemory(string filename = "mem.bin") {
