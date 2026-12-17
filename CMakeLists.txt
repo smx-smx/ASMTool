@@ -24,10 +24,18 @@ ADD_DOTNET(${CMAKE_SOURCE_DIR}/AsmTool/AsmTool.csproj
 enable_testing()
 TEST_DOTNET(${CMAKE_SOURCE_DIR}/AsmTool.Tests/AsmTool.Tests.csproj)
 
+set(asmtool_out_dir "${CMAKE_BINARY_DIR}/AsmTool/net8.0")
+
 if(UNIX)
 	enable_language(C)
 	add_subdirectory(AsmTool/Linux)
-	add_dependencies(AsmTool_proj AsmIoLinux)
+	add_custom_target(stage_native_lib ALL
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different
+			$<TARGET_FILE:AsmIoLinux>
+			${asmtool_out_dir}/$<TARGET_FILE_NAME:AsmIoLinux>
+		DEPENDS AsmIoLinux AsmTool_proj
+		COMMENT "Copying native library next to AsmTool..."
+	)
 endif()
 
 include(FindSevenZip)
@@ -38,14 +46,9 @@ execute_process(
 )
 string(SUBSTRING "${head_sha}" 0 10 build_shorthash)
 
-set(file_list "")
-list(APPEND file_list
-	${CMAKE_BINARY_DIR}/AsmTool/net8.0/*
+set(file_list
+	${asmtool_out_dir}/*
 )
-
-if(UNIX)
-	list(APPEND file_list $<TARGET_FILE:AsmIoLinux>)
-endif()
 
 add_custom_target(create_zip
 	COMMENT "Compressing..."
@@ -54,7 +57,12 @@ add_custom_target(create_zip
 		${file_list}
 )
 add_dependencies(create_zip AsmTool_proj)
-
+if(UNIX)
+	add_dependencies(create_zip stage_native_lib)
+endif()
 
 add_custom_target(main ALL)
 add_dependencies(main create_zip)
+if(UNIX)
+	add_dependencies(main stage_native_lib)
+endif()
