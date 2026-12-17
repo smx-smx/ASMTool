@@ -84,16 +84,14 @@ namespace AsmTool
 		}
 		
 		public unsafe bool WriteMemory(uint address, byte[] bytes) {
-			var reg = BuildAsmCommand(ASMIOCommand.Write, ASMIOFunction.Memory, (byte)bytes.Length);
-
-
 			var span = bytes.AsSpan();
 			while(span.Length > 0) {
 				var length = Math.Min(8, span.Length);
+				var reg = BuildAsmCommand(ASMIOCommand.Write, ASMIOFunction.Memory, (byte)length);
 
 				ulong value = 0;
 				for (int i = 0; i < length; i++) {
-					value |= (uint)(span[i] << (i * 8));
+					value |= (ulong)span[i] << (i * 8);
 				}
 
 				span = span.Slice(length);
@@ -108,6 +106,7 @@ namespace AsmTool
 				if (!WaitWrite()) {
 					return false;
 				}
+				address += (uint)length;
 			}
 						
 
