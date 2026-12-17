@@ -98,14 +98,9 @@ namespace AsmTool
 			return fwVer;
 		}
 
-		private AsmFirmwareChipType GetFirmwareChipType() {
+		private byte GetFirmwareChipId() {
 			var fwVer = GetFirmwareVersion();
-			switch (fwVer[3]) {
-				case 0x50: return AsmFirmwareChipType.Asm2142;
-				case 0x70: return AsmFirmwareChipType.Asm3142;
-				case 0x83: return AsmFirmwareChipType.Asm3242;
-				default: throw new InvalidDataException($"Unknown chip id {fwVer[3]:X2}");
-			}
+			return fwVer[3];
 		}
 
 		private string GetFirmwareVersionString() {
@@ -230,8 +225,8 @@ namespace AsmTool
 			os.WriteLine($"Signature: " + ReadStringSignature());
 			os.WriteLine($"FW Version: " + GetFirmwareVersionString());
 			os.WriteLine($"FW Name: " + GetFirmwareName());
-			var fwChipType = GetFirmwareChipType();
-			var fwChipName = fwChipType switch {
+			byte fwChipId = GetFirmwareChipId();
+			var fwChipName = (AsmFirmwareChipType)fwChipId switch {
 				AsmFirmwareChipType.Asm2142 => "ASM2142",
 				AsmFirmwareChipType.Asm3142 => "ASM3142",
 				AsmFirmwareChipType.Asm3242 => "ASM3242",
@@ -239,7 +234,7 @@ namespace AsmTool
 			};
 			os.WriteLine($"Footer: " + ReadFooterSignature());
 
-			os.WriteLine($"Chip: 0x{(byte)fwChipType:X2}: {fwChipName}");
+			os.WriteLine($"Chip: 0x{fwChipId:X2}: {fwChipName}");
 
 			if (dev != null) {
 				var chipRev0 = dev.ReadMemory(0x150B2)?[0];

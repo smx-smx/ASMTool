@@ -152,6 +152,23 @@ namespace AsmTool.Tests
 		}
 
 		[Fact]
+		public void Inspect_UnknownChipId_PrintsHexIdWithoutThrowing() {
+			string path = WriteTempImage("unknown_chip.bin", CreateFirmwareImage(
+				magic: "2114A_RCFG",
+				chipType: 0x30,
+				fwName: "2114A_FW",
+				footer: "2114A_FW"
+			));
+
+			using var fw = new AsmFirmware(path);
+			string info = Inspect(fw);
+
+			Assert.Contains("Checksum OK", info);
+			Assert.Contains("Footer: 2114A_FW", info);
+			Assert.Contains("Chip: 0x30: Unknown", info);
+		}
+
+		[Fact]
 		public void SetChipType_RoundTripsBetween2142And3142_KeepingImageValid() {
 			string path = WriteTempImage("convert.bin", CreateFirmwareImage(
 				headerSize: 0x40,
