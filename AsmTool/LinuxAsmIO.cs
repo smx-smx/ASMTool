@@ -18,6 +18,9 @@ namespace AsmTool
 		public static extern uint LoadAsmIODriver();
 
 		[DllImport("libAsmIoLinux")]
+		public static extern uint UnloadAsmIODriver();
+
+		[DllImport("libAsmIoLinux")]
 		public static extern byte PCI_Read_BYTE(uint busNumber, uint deviceNumber, uint functionNumber, uint offset);
 		[DllImport("libAsmIoLinux")]
 		public static extern uint PCI_Write_BYTE(uint busNumber, uint deviceNumber, uint functionNumber, uint offset, byte value);
@@ -71,7 +74,7 @@ namespace AsmTool
 		}
 
 		public uint UnloadAsmIODriver() {
-			return 1;
+			return LinuxNativeIO.UnloadAsmIODriver();
 		}
 
 		public uint UnmapAsmIO(uint address, uint size) {
