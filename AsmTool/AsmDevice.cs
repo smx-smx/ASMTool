@@ -32,6 +32,7 @@ namespace AsmTool
 		const uint FIRMWARE_SIZE = 131072; //128k ROM
 
 		private readonly PCIAddress pcidev;
+		private readonly uint deviceId;
 
 		/// <summary>
 		/// base address register
@@ -41,6 +42,7 @@ namespace AsmTool
 		private readonly IAsmIO io;
 
 		public PCIAddress Address => pcidev;
+		public uint DeviceId => deviceId;
 
 		public static string GetChipName(uint pid) => pid switch {
 			PID_2142 => "ASM2142",
@@ -65,6 +67,7 @@ namespace AsmTool
 
 			var selected = devices[0];
 			this.pcidev = selected.Address;
+			this.deviceId = selected.DeviceId;
 			Console.WriteLine($"Found {GetChipName(selected.DeviceId)} at {pcidev} ({selected.VendorId:X4}:{selected.DeviceId:X4})");
 
 			uint barValue = PCIReadWord(0x10);
@@ -99,6 +102,7 @@ namespace AsmTool
 				Console.Error.WriteLine($"Warning: untested ASMedia USB controller {vid:X4}:{pid:X4} at {pcidev}");
 			}
 
+			this.deviceId = pid;
 			Console.WriteLine($"Using {GetChipName(pid)} at {pcidev} ({vid:X4}:{pid:X4})");
 
 			uint barValue = PCIReadWord(0x10);
@@ -171,25 +175,86 @@ namespace AsmTool
 			return true;
 		}
 
-		public unsafe byte[]? ReadMemory(uint address) {
-			byte wordSize = 4;
-			var reg = BuildAsmCommand(ASMIOCommand.Read, ASMIOFunction.Memory, wordSize);
-			if (!WriteRegister(reg, address)) {
-				Console.WriteLine("WriteRegister failed!");
+		private byte[]? ReadCommand(ASMIOFunction function, byte size, uint dat0, uint dat1 = 0) {
+			if (size == 0 || size > 8) {
+				throw new ArgumentOutOfRangeException(nameof(size), "Read size must be between 1 and 8 bytes.");
+			}
+
+			var reg = BuildAsmCommand(ASMIOCommand.Read, function, size);
+			if (!WriteRegister(reg, dat0, dat1)) {
+				Console.Error.WriteLine("WriteRegister failed!");
 				return null;
 			}
 
-			if (!ReadPacket(wordSize, out byte[]? ack) || ack == null) {
-				Console.WriteLine("Failed to read ack!");
+			if (!ReadPacket(size, out byte[]? ack) || ack == null) {
+				Console.Error.WriteLine("Failed to read ack!");
 				return null;
 			}
 
-			byte[] word = new byte[wordSize];
-			if (!ReadPacketSmall(wordSize, word)) {
-				Console.WriteLine("Failed to read data!");
+			if (size == 8) {
+				if (!ReadPacket(size, out byte[]? reply) || reply == null) {
+					Console.Error.WriteLine("Failed to read reply!");
+					return null;
+				}
+				AsmIOPacket pkt = ReadStructure<AsmIOPacket>(reply);
+				byte[] result = new byte[8];
+				BitConverter.TryWriteBytes(result.AsSpan(0, 4), pkt.Data1);
+				BitConverter.TryWriteBytes(result.AsSpan(4, 4), pkt.Data2);
+				return result;
+			}
+
+			byte[] data = new byte[size];
+			if (!ReadPacketSmall(size, data)) {
+				Console.Error.WriteLine("Failed to read data!");
 				return null;
 			}
-			return word;
+			return data;
+		}
+
+		public byte[]? ReadMemory(uint address, byte size = 4) {
+			return ReadCommand(ASMIOFunction.Memory, size, address);
+		}
+
+		public byte[]? ReadSpiRomId(byte rdidCmd = 0x9F, byte rdidDummy = 0x00) {
+			return ReadCommand(ASMIOFunction.SpiRomId, 3, rdidDummy, rdidCmd);
+		}
+
+		public SpiRomInfo? ProbeSpiRom() {
+			byte[]? jedecId = ReadSpiRomId(0x9F, 0x00);
+			if (jedecId == null) {
+				return null;
+			}
+			return SpiRomInfo.FromJedecId(jedecId[0], jedecId[1], jedecId[2]);
+		}
+
+		public byte? ReadSpiStatusRegister() {
+			var reg = BuildAsmCommand(ASMIOCommand.ReadSR, ASMIOFunction.Flash, 2);
+			if (!WriteRegister(reg, 0, 0x05, 0)) {
+				Console.Error.WriteLine("WriteRegister (ReadSR) failed!");
+				return null;
+			}
+
+			if (!ReadPacket(2, out byte[]? ack) || ack == null) {
+				Console.Error.WriteLine("Failed to read ReadSR ack!");
+				return null;
+			}
+
+			if (!ReadPacket(2, out byte[]? reply) || reply == null) {
+				Console.Error.WriteLine("Failed to read ReadSR reply!");
+				return null;
+			}
+
+			AsmIOPacket pkt = ReadStructure<AsmIOPacket>(reply);
+			return (byte)((pkt.Data1 >> 8) & 0xFF);
+		}
+
+		public string? ReadRunningFirmwareVersion() {
+			byte[]? fwVer = ReadCommand(ASMIOFunction.FirmwareInfo, 6, 0x80);
+			if (fwVer == null) {
+				return null;
+			}
+			return string.Format("{0:X2}{1:X2}{2:X2}_{3:X2}_{4:X2}_{5:X2}",
+				fwVer[0], fwVer[1], fwVer[2], fwVer[3], fwVer[4], fwVer[5]);
 		}
 
 		public unsafe bool ReadPacketSmall(int wordSize, byte[] data) {

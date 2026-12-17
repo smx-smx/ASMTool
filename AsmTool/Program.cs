@@ -23,6 +23,7 @@ namespace AsmTool
 			output.WriteLine();
 			output.WriteLine("Commands:");
 			output.WriteLine("  list                                       List detected ASMedia controllers");
+			output.WriteLine("  flash_info                                 Display detected SPI flash and running firmware info");
 			output.WriteLine("  flash_read [output.bin]                    Dump SPI flash firmware (default: dump.bin)");
 			output.WriteLine("  mem_read [output.bin]                      Dump 8051 RAM (default: mem.bin)");
 			output.WriteLine("  fw_info <firmware.bin>                     Display firmware info (and chip rev if available)");
@@ -212,6 +213,35 @@ namespace AsmTool
 							var dev = OpenDevice(io, selectedDevice);
 							stdout.WriteLine($"Dumping memory to {outputFile}...");
 							return dev.DumpMemory(outputFile) ? 0 : 1;
+						});
+					}
+
+					case "flash_info": {
+						if (positional.Count != 1) {
+							stderr.WriteLine("Usage: AsmTool flash_info");
+							return 1;
+						}
+						return WithDriver(stdout, stderr, io => {
+							var dev = OpenDevice(io, selectedDevice);
+							string? runningFw = dev.ReadRunningFirmwareVersion();
+							if (runningFw != null) {
+								stdout.WriteLine($"Running FW: {runningFw}");
+							}
+
+							var rom = dev.ProbeSpiRom();
+							if (rom == null) {
+								stderr.WriteLine("Failed to identify SPI flash chip.");
+								return 1;
+							}
+							stdout.WriteLine($"SPI Flash ID: {rom.IdString}");
+							stdout.WriteLine($"Flash Size: {rom.SizeBytes / 1024} KB (sector size: {rom.SectorSize / 1024} KB)");
+
+							byte? sr = dev.ReadSpiStatusRegister();
+							if (sr.HasValue) {
+								bool wp = (sr.Value & 0x9C) != 0;
+								stdout.WriteLine($"Status Register: 0x{sr.Value:X2} (write protect: {(wp ? "enabled" : "disabled")})");
+							}
+							return 0;
 						});
 					}
 
