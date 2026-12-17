@@ -5,6 +5,8 @@ VisualStudioVersion = 17.4.33122.133
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "AsmTool", "AsmTool\AsmTool.csproj", "{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "AsmTool.Tests", "AsmTool.Tests\AsmTool.Tests.csproj", "{DB9FBE77-1021-4C43-8A00-78071733A0A8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -15,12 +17,20 @@ Global
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Debug|x86.Build.0 = Debug|Any CPU
+		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Debug|x86.ActiveCfg = Debug|x86
+		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Debug|x86.Build.0 = Debug|x86
 		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Release|Any CPU.Build.0 = Release|Any CPU
-		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Release|x86.ActiveCfg = Release|Any CPU
-		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Release|x86.Build.0 = Release|Any CPU
+		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Release|x86.ActiveCfg = Release|x86
+		{AC1531B1-1F82-4F36-9E0E-F00D059EEDC4}.Release|x86.Build.0 = Release|x86
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Debug|x86.ActiveCfg = Debug|x86
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Debug|x86.Build.0 = Debug|x86
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Release|x86.ActiveCfg = Release|x86
+		{DB9FBE77-1021-4C43-8A00-78071733A0A8}.Release|x86.Build.0 = Release|x86
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
