@@ -54,11 +54,11 @@ namespace AsmTool
 		}
 
 		public uint PCIReadWord(uint offset) {
-			return io.PCI_Read_DWORD(pcidev.Bus, pcidev.Device, pcidev.Function, offset);
+			return io.PCI_Read_DWORD(pcidev, offset);
 		}
 
 		public byte PCIReadByte(uint offset) {
-			return io.PCI_Read_BYTE(pcidev.Bus, pcidev.Device, pcidev.Function, offset);
+			return io.PCI_Read_BYTE(pcidev, offset);
 		}
 
 		private static byte[] BuildAsmCommand(
@@ -70,14 +70,14 @@ namespace AsmTool
 		}
 
 		private bool WriteRegister(byte[] reg, uint data, uint data2 = 0, uint data3 = 0) {
-			return io.WriteCmdALL(pcidev.Bus, pcidev.Device, pcidev.Function,
+			return io.WriteCmdALL(pcidev,
 				reg[0], reg[1], reg[2],
 				data, data2, data3
 			);
 		}
 
 		private bool WaitWrite() {
-			if(io.Wait_Write_Ready(pcidev.Bus, pcidev.Device, pcidev.Function) < 0) {
+			if(io.Wait_Write_Ready(pcidev) < 0) {
 				return false;
 			}
 			return true;
@@ -135,17 +135,17 @@ namespace AsmTool
 		}
 
 		public unsafe bool ReadPacketSmall(int wordSize, byte[] data) {
-			if (io.Wait_Read_Ready(pcidev.Bus, pcidev.Device, pcidev.Function) < 0) {
+			if (io.Wait_Read_Ready(pcidev) < 0) {
 				Console.WriteLine("Wait_Read_Ready failed!");
 				return false;
 			}
 
 			for (int i = 0; i < wordSize; i++) {
 				byte offset = (byte)(0xF0 + i);
-				data[i] = io.PCI_Read_BYTE(pcidev.Bus, pcidev.Device, pcidev.Function, offset);
+				data[i] = io.PCI_Read_BYTE(pcidev, offset);
 			}
 			// signal read end
-			if (!io.PCI_Write_BYTE(pcidev.Bus, pcidev.Device, pcidev.Function, 0xE0, 1)) {
+			if (!io.PCI_Write_BYTE(pcidev, 0xE0, 1)) {
 				Console.WriteLine("PCI_Write_BYTE failed!");
 				return false;
 			}
@@ -156,14 +156,14 @@ namespace AsmTool
 		public unsafe bool ReadPacket(uint wordSize, out byte[]? data) {
 			data = null;
 
-			if (io.Wait_Read_Ready(pcidev.Bus, pcidev.Device, pcidev.Function) < 0) {
+			if (io.Wait_Read_Ready(pcidev) < 0) {
 				Console.WriteLine("Wait_Read_Ready failed!");
 				return false;
 			}
 
 			data = new byte[0x2C];
 			fixed (byte* ptr = data) {
-				if (!io.ReadCMD(pcidev.Bus, pcidev.Device, pcidev.Function, new IntPtr(ptr))) {
+				if (!io.ReadCMD(pcidev, new IntPtr(ptr))) {
 					Console.WriteLine("ReadCMD failed!");
 					data = null;
 					return false;

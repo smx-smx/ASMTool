@@ -6,12 +6,18 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 #endregion
-﻿namespace AsmTool
+namespace AsmTool
 {
 	public struct PCIAddress
 	{
+		public uint Domain;
 		public uint Bus;
 		public uint Device;
 		public uint Function;
+
+		public override readonly string ToString() =>
+			$"{Domain:X4}:{Bus:X2}:{Device:X2}.{Function:X}";
 	}
+
+	public readonly record struct PciDeviceInfo(PCIAddress Address, ushort VendorId, ushort DeviceId);
 }

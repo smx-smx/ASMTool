@@ -15,9 +15,12 @@ using System.Threading.Tasks;
 
 namespace AsmTool
 {
+	[StructLayout(LayoutKind.Sequential)]
 	public struct AsmIOPacket
 	{
-		/*  0 */ public PCIAddress Dev;
+		/*  0 */ public UInt32 Bus;
+		/*  4 */ public UInt32 Device;
+		/*  8 */ public UInt32 Function;
 		/* 12 */ public UInt32 Data1;
 		/* 16 */ public UInt32 Data2;
 		[MarshalAs(UnmanagedType.ByValArray, SizeConst = 24)]
@@ -92,21 +95,63 @@ namespace AsmTool
 
 	public class WindowsAsmIO : IAsmIO
 	{
+		private static void EnsureDomainZero(PCIAddress addr) {
+			if (addr.Domain != 0) {
+				throw new NotSupportedException($"Non-zero PCI domain ({addr.Domain:X4}) is not supported by asmiodll");
+			}
+		}
+
+		public IReadOnlyList<PciDeviceInfo> EnumerateDevices() {
+			var devices = new List<PciDeviceInfo>();
+			for (uint bus = 0; bus < 256; bus++) {
+				for (uint dev = 0; dev < 32; dev++) {
+					uint ident0 = AsmIODll.PCI_Read_DWORD(bus, dev, 0, 0);
+					if (ident0 == 0xFFFFFFFF) {
+						continue;
+					}
+					devices.Add(new PciDeviceInfo(
+						new PCIAddress { Domain = 0, Bus = bus, Device = dev, Function = 0 },
+						(ushort)(ident0 & 0xFFFF),
+						(ushort)((ident0 >> 16) & 0xFFFF)
+					));
+
+					byte headerType = AsmIODll.PCI_Read_BYTE(bus, dev, 0, 0x0E);
+					if ((headerType & 0x80) == 0) {
+						continue;
+					}
+
+					for (uint func = 1; func < 8; func++) {
+						uint ident = AsmIODll.PCI_Read_DWORD(bus, dev, func, 0);
+						if (ident == 0xFFFFFFFF) {
+							continue;
+						}
+						devices.Add(new PciDeviceInfo(
+							new PCIAddress { Domain = 0, Bus = bus, Device = dev, Function = func },
+							(ushort)(ident & 0xFFFF),
+							(ushort)((ident >> 16) & 0xFFFF)
+						));
+					}
+				}
+			}
+			return devices;
+		}
+
 		public uint LoadAsmIODriver() => AsmIODll.LoadAsmIODriver();
 		public uint MapAsmIO(uint address, uint size) => AsmIODll.MapAsmIO(address, size);
-		public byte PCI_Read_BYTE(uint busNumber, uint deviceNumber, uint functionNumber, uint offset) => AsmIODll.PCI_Read_BYTE(busNumber, deviceNumber, functionNumber, offset);
-		public uint PCI_Read_DWORD(uint busNumber, uint deviceNumber, uint functionNumber, uint offset) => AsmIODll.PCI_Read_DWORD(busNumber, deviceNumber, functionNumber, offset);
-		public bool PCI_Write_BYTE(uint busNumber, uint deviceNumber, uint functionNumber, uint offset, byte value) => AsmIODll.PCI_Write_BYTE(busNumber, deviceNumber, functionNumber, offset, value) != 0;
+		public byte PCI_Read_BYTE(PCIAddress addr, uint offset) { EnsureDomainZero(addr); return AsmIODll.PCI_Read_BYTE(addr.Bus, addr.Device, addr.Function, offset); }
+		public uint PCI_Read_DWORD(PCIAddress addr, uint offset) { EnsureDomainZero(addr); return AsmIODll.PCI_Read_DWORD(addr.Bus, addr.Device, addr.Function, offset); }
+		public bool PCI_Write_BYTE(PCIAddress addr, uint offset, byte value) { EnsureDomainZero(addr); return AsmIODll.PCI_Write_BYTE(addr.Bus, addr.Device, addr.Function, offset, value) != 0; }
 
-		public bool ReadCMD(uint busNumber, uint deviceNumber, uint functionNumber, IntPtr bufPtr) => AsmIODll.ReadCMD(busNumber, deviceNumber, functionNumber, bufPtr) != 0;
+		public bool ReadCMD(PCIAddress addr, IntPtr bufPtr) { EnsureDomainZero(addr); return AsmIODll.ReadCMD(addr.Bus, addr.Device, addr.Function, bufPtr) != 0; }
 		public uint ReadMEM(uint address, uint size, IntPtr bufPtr) => AsmIODll.ReadMEM(address, size, bufPtr);
 		public uint UnloadAsmIODriver() => AsmIODll.UnloadAsmIODriver();
 		public uint UnmapAsmIO(uint address, uint size) => AsmIODll.UnmapAsmIO(address, size);
-		public int Wait_Read_Ready(uint busNumber, uint deviceNumber, uint functionNumber) => AsmIODll.Wait_Read_Ready(busNumber, deviceNumber, functionNumber);
-		public int Wait_Write_Ready(uint busNumber, uint deviceNumber, uint functionNumber) => AsmIODll.Wait_Write_Ready(busNumber, deviceNumber, functionNumber);
-		public bool WriteCmdALL(uint busNumber, uint deviceNumber, uint functionNumber, uint cmd_reg_byte0, uint cmd_reg_byte1, uint cmd_reg_byte2, uint cmd_dat0, uint cmd_dat1, uint cmd_dat2) {
+		public int Wait_Read_Ready(PCIAddress addr) { EnsureDomainZero(addr); return AsmIODll.Wait_Read_Ready(addr.Bus, addr.Device, addr.Function); }
+		public int Wait_Write_Ready(PCIAddress addr) { EnsureDomainZero(addr); return AsmIODll.Wait_Write_Ready(addr.Bus, addr.Device, addr.Function); }
+		public bool WriteCmdALL(PCIAddress addr, uint cmd_reg_byte0, uint cmd_reg_byte1, uint cmd_reg_byte2, uint cmd_dat0, uint cmd_dat1, uint cmd_dat2) {
+			EnsureDomainZero(addr);
 			return AsmIODll.WriteCmdALL(
-				busNumber, deviceNumber, functionNumber,
+				addr.Bus, addr.Device, addr.Function,
 				cmd_reg_byte0, cmd_reg_byte1, cmd_reg_byte2,
 				cmd_dat0, cmd_dat1, cmd_dat2
 			) != 0;
