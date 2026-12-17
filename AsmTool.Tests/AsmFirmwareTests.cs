@@ -133,6 +133,27 @@ namespace AsmTool.Tests
 		}
 
 		[Fact]
+		public void Inspect_Asm3242Image_ReportsMetadataAndChip() {
+			string path = WriteTempImage("asm3242.bin", CreateFirmwareImage(
+				magic: "2324A_RCFG",
+				headerSize: 0x40,
+				chipType: (byte)AsmFirmwareChipType.Asm3242,
+				fwName: "2324A_FW",
+				footer: "2324A_FW"
+			));
+
+			using var fw = new AsmFirmware(path);
+			string info = Inspect(fw);
+
+			Assert.Contains("Checksum OK", info);
+			Assert.Contains("Signature: 2324A_RCFG", info);
+			Assert.Contains("FW Version: 240322_83_02_40", info);
+			Assert.Contains("FW Name: 2324A_FW", info);
+			Assert.Contains("Footer: 2324A_FW", info);
+			Assert.Contains("Chip: 0x83: ASM3242", info);
+		}
+
+		[Fact]
 		public void SetChipType_RoundTripsBetween2142And3142_KeepingImageValid() {
 			string path = WriteTempImage("convert.bin", CreateFirmwareImage(
 				headerSize: 0x40,

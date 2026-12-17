@@ -19,12 +19,18 @@ using System.Threading.Tasks;
 namespace AsmTool
 {
 	public class AsmDevice {
-		const uint PID_2142 = 0x2142;
-		const uint PID_3142 = 0x3142;
+		public const uint PID_2142 = 0x2142;
+		public const uint PID_3142 = 0x3142;
+		public const uint PID_3242 = 0x3242;
+
+		public static readonly IReadOnlySet<uint> SupportedPids = new HashSet<uint> {
+			PID_2142,
+			PID_3142,
+			PID_3242
+		};
 
 		const uint FIRMWARE_SIZE = 131072; //128k ROM
 
-		private readonly Prober prb;
 		private readonly PCIAddress pcidev;
 
 		/// <summary>
@@ -34,15 +40,31 @@ namespace AsmTool
 
 		private readonly IAsmIO io;
 
+		public static string GetChipName(uint pid) => pid switch {
+			PID_2142 => "ASM2142",
+			PID_3142 => "ASM3142",
+			PID_3242 => "ASM3242",
+			_ => $"0x{pid:X4}"
+		};
+
+		public static IReadOnlyList<PciDeviceInfo> FindSupportedDevices(IAsmIO io) {
+			var prb = new Prober(io);
+			return prb.FindByVendor(Prober.VID_ASMEDIA, SupportedPids);
+		}
+
 		public AsmDevice(IAsmIO io) {
 			this.io = io;
-			this.prb = new Prober(io);
 
 			Console.WriteLine("Scanning for ASMedia ICs...");
-			if (!prb.FindByProduct(PID_2142, out pcidev) && !prb.FindByProduct(PID_3142, out pcidev))
-				throw new Exception($"No ASMedia device detected!");
+			var devices = FindSupportedDevices(io);
+			if (devices.Count == 0) {
+				throw new Exception("No ASMedia device detected!");
+			}
 
-			Console.WriteLine("Found ASMedia IC!");
+			var selected = devices[0];
+			this.pcidev = selected.Address;
+			Console.WriteLine($"Found {GetChipName(selected.DeviceId)} at {pcidev} ({selected.VendorId:X4}:{selected.DeviceId:X4})");
+
 			uint barValue = PCIReadWord(0x10);
 			Console.WriteLine($"BAR: {barValue:X8}");
 
