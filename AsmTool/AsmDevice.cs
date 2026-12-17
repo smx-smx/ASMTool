@@ -69,7 +69,7 @@ namespace AsmTool
 			};
 		}
 
-		private UInt32 WriteRegister(byte[] reg, uint data, uint data2 = 0, uint data3 = 0) {
+		private bool WriteRegister(byte[] reg, uint data, uint data2 = 0, uint data3 = 0) {
 			return io.WriteCmdALL(pcidev.Bus, pcidev.Device, pcidev.Function,
 				reg[0], reg[1], reg[2],
 				data, data2, data3
@@ -102,7 +102,7 @@ namespace AsmTool
 				uint word1 = (uint)(value >> 32);
 				Trace.WriteLine($"W0 is {word0}, W1 is {word1}");
 
-				if (WriteRegister(reg, address, word0, word1) < 0) {
+				if (!WriteRegister(reg, address, word0, word1)) {
 					return false;
 				}
 				if (!WaitWrite()) {
@@ -117,7 +117,7 @@ namespace AsmTool
 		public unsafe byte[]? ReadMemory(uint address) {
 			byte wordSize = 4;
 			var reg = BuildAsmCommand(ASMIOCommand.Read, ASMIOFunction.Memory, wordSize);
-			if (WriteRegister(reg, address) < 0) {
+			if (!WriteRegister(reg, address)) {
 				Console.WriteLine("WriteRegister failed!");
 				return null;
 			}
@@ -146,7 +146,10 @@ namespace AsmTool
 				data[i] = io.PCI_Read_BYTE(pcidev.Bus, pcidev.Device, pcidev.Function, offset);
 			}
 			// signal read end
-			io.PCI_Write_BYTE(pcidev.Bus, pcidev.Device, pcidev.Function, 0xE0, 1);
+			if (!io.PCI_Write_BYTE(pcidev.Bus, pcidev.Device, pcidev.Function, 0xE0, 1)) {
+				Console.WriteLine("PCI_Write_BYTE failed!");
+				return false;
+			}
 
 			return true;
 		}
@@ -161,7 +164,11 @@ namespace AsmTool
 
 			data = new byte[0x2C];
 			fixed (byte* ptr = data) {
-				io.ReadCMD(pcidev.Bus, pcidev.Device, pcidev.Function, new IntPtr(ptr));
+				if (!io.ReadCMD(pcidev.Bus, pcidev.Device, pcidev.Function, new IntPtr(ptr))) {
+					Console.WriteLine("ReadCMD failed!");
+					data = null;
+					return false;
+				}
 			}
 			return true;
 		}
@@ -196,7 +203,7 @@ namespace AsmTool
 
 			byte wordSize = 0x8;
 			var SPIReg = BuildAsmCommand(ASMIOCommand.Read, ASMIOFunction.Flash, wordSize);
-			if (WriteRegister(SPIReg, offset) < 0) {
+			if (!WriteRegister(SPIReg, offset)) {
 				Console.WriteLine("WriteRegister failed!");
 				return false;
 			}

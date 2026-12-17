@@ -92,7 +92,7 @@ byte PCI_Read_BYTE(uint bus, uint dev, uint func, uint offset){
     return val;
 }
 
-uint PCI_Write_BYTE(uint bus, uint dev, uint func, uint offset, byte value){
+int PCI_Write_BYTE(uint bus, uint dev, uint func, uint offset, byte value){
     if(!pacc){
         return -1;
     }
@@ -187,7 +187,7 @@ static uint32_t ComputeInternalRegister(byte b0, byte b1, byte b2){
     );
 }
 
-uint ReadCMD(
+int ReadCMD(
     uint bus, uint dev, uint func, struct AsmPacket *outPacket
 ){
     if(!pacc || !outPacket){
@@ -215,7 +215,7 @@ static inline int __attribute__((always_inline)) AsmCmd(
     return 0;
 }
 
-uint WriteCmdALL(
+int WriteCmdALL(
     uint bus, uint dev, uint func,
     uint cmd_reg_b0, uint cmd_reg_b1, uint cmd_reg_b2,
     uint cmd_dat0, uint cmd_dat1, uint cmd_dat2
