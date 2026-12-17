@@ -200,7 +200,7 @@ namespace AsmTool
 			return ComputeSum(Span.Slice(0, HeaderSize));
 		}
 
-		public void PrintInfo(AsmDevice dev, TextWriter os) {
+		public void PrintInfo(AsmDevice? dev, TextWriter os) {
 			os.WriteLine("==== File Info ====");
 			os.WriteLine($"File: {filePath}");
 
@@ -241,18 +241,20 @@ namespace AsmTool
 
 			os.WriteLine($"Chip: 0x{(byte)fwChipType:X2}: {fwChipName}");
 
-			os.WriteLine("==== Actual Chip Info ====");
+			if (dev != null) {
+				var chipRev0 = dev.ReadMemory(0x150B2)?[0];
+				var chipRev1 = dev.ReadMemory(0xF38C)?[0];
 
-			var chipRev0 = dev.ReadMemory(0x150B2)?[0];
-			var chipRev1 = dev.ReadMemory(0xF38C)?[0];
-
-			if(chipRev0 != null) {
-				os.WriteLine($"Chip Rev0: 0x{chipRev0:X2}");
+				if (chipRev0 != null || chipRev1 != null) {
+					os.WriteLine("==== Actual Chip Info ====");
+					if (chipRev0 != null) {
+						os.WriteLine($"Chip Rev0: 0x{chipRev0:X2}");
+					}
+					if (chipRev1 != null) {
+						os.WriteLine($"Chip Rev1: 0x{chipRev1:X2}");
+					}
+				}
 			}
-			if(chipRev1 != null) {
-				os.WriteLine($"Chip Rev1: 0x{chipRev1:X2}");
-			}
-
 		}
 
 		public void Dispose() {

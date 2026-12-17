@@ -8,12 +8,10 @@ namespace AsmTool.Tests
 	public class AsmFirmwareTests : IDisposable
 	{
 		private readonly string tempDir;
-		private readonly AsmDevice stubDevice;
 
 		public AsmFirmwareTests() {
 			tempDir = Path.Combine(Path.GetTempPath(), $"asmtool_fw_tests_{Guid.NewGuid():N}");
 			Directory.CreateDirectory(tempDir);
-			stubDevice = new AsmDevice(StubAsmIO.WithAsm2142());
 		}
 
 		public void Dispose() {
@@ -87,9 +85,9 @@ namespace AsmTool.Tests
 			return img;
 		}
 
-		private string Inspect(AsmFirmware fw) {
+		private static string Inspect(AsmFirmware fw) {
 			using var sw = new StringWriter();
-			fw.PrintInfo(stubDevice, sw);
+			fw.PrintInfo(null, sw);
 			return sw.ToString();
 		}
 
