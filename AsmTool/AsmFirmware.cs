@@ -8,6 +8,7 @@
 #endregion
 using Smx.SharpIO;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -23,9 +24,12 @@ namespace AsmTool
 	public class AsmFirmware : IDisposable
 	{
 		private readonly string filePath;
+		private readonly bool writable;
 		private readonly MFile mf;
 		private readonly SpanStream stream;
 
+		private const string MAGIC_ASM1042 = "U2104_RCFG";
+		private const string MAGIC_ASM1042A = "2104B_RCFG";
 		private const string MAGIC_GEN1 = "2114A_RCFG";
 		private const string MAGIC_GEN2 = "2214A_RCFG";
 
@@ -35,35 +39,53 @@ namespace AsmTool
 			}
 		}
 
-		public AsmFirmware(string firmwarePath) {
+		public AsmFirmware(string firmwarePath, bool writable = false) {
 			filePath = firmwarePath;
-			mf = MFile.Open(firmwarePath, FileMode.Open,
-				FileAccess.Read | FileAccess.Write, FileShare.Read);
-			stream = new SpanStream(mf);
+			this.writable = writable;
+			var access = writable ? (FileAccess.Read | FileAccess.Write) : FileAccess.Read;
+			mf = MFile.Open(firmwarePath, FileMode.Open, access, FileShare.Read);
+			try {
+				stream = new SpanStream(mf);
+				ValidateLayout();
+			} catch {
+				mf.Dispose();
+				throw;
+			}
+		}
+
+		private void ValidateLayout() {
+			if (Span.Length < 16) {
+				throw new InvalidDataException($"Firmware file is too small ({Span.Length} bytes)");
+			}
+			int hdrSize = HeaderSize;
+			if (hdrSize < 16 || hdrSize + BodyStartOffset > Span.Length) {
+				throw new InvalidDataException($"Invalid firmware header size 0x{hdrSize:X}");
+			}
+			ulong bodyStart = (ulong)BodyStart;
+			ulong bodySize = BodySize;
+			if (bodySize < 0x87 || bodyStart + bodySize + 9 > (ulong)Span.Length) {
+				throw new InvalidDataException($"Invalid firmware body size 0x{bodySize:X}");
+			}
 		}
 
 		private void UpdateChecksum() {
+			if (!writable) {
+				throw new InvalidOperationException("Firmware image was opened read-only");
+			}
 			Span[HeaderChecksumOffset] = ComputeHeaderChecksum();
 			Span[BodyChecksumOffset] = ComputeBodyChecksum();
 		}
 
 		public void SetChipType(AsmFirmwareChipType type) {
-			Span[0xBC] = (byte)type;
+			if (!writable) {
+				throw new InvalidOperationException("Firmware image was opened read-only");
+			}
+			Span[FirmwareVersionOffset + 3] = (byte)type;
 			UpdateChecksum();
 		}
 
-		private int GetSignatureType() {
-			string magic = ReadStringSignature();
-			switch(magic) {
-				case MAGIC_GEN1: return 0;
-				case MAGIC_GEN2: return 1;
-				default:
-					throw new InvalidDataException($"Unexpected magic \"{magic}\"");
-			}
-		}
-
 		private byte[] GetFirmwareVersion() {
-			var fwVer = stream.PerformAt(0xB9, () => {
+			var fwVer = stream.PerformAt(FirmwareVersionOffset, () => {
 				return stream.ReadBytes(6);
 			});
 			return fwVer;
@@ -92,14 +114,14 @@ namespace AsmTool
 		}
 
 		private string GetFirmwareName() {
-			var fwChipName = stream.PerformAt(0xB9 + 7, () => {
+			var fwChipName = stream.PerformAt(FirmwareVersionOffset + 7, () => {
 				return stream.ReadCString(Encoding.ASCII);
 			});
 			return fwChipName;
 		}
 
 		private string ReadFooterSignature() {
-			var offset = HeaderSize + BodySize + 9;
+			var offset = BodyStart + BodySize;
 			return stream.PerformAt(offset, () => {
 				return stream.ReadString(8, Encoding.ASCII);
 			});
@@ -111,38 +133,36 @@ namespace AsmTool
 			});
 		}
 
-		private ushort HeaderSize {
+		private ushort HeaderSize => BinaryPrimitives.ReadUInt16LittleEndian(Span.Slice(4, 2));
+
+		private bool HasShortBodyLength {
 			get {
-				return (ushort)((ushort)0u
-					| (ushort)(Span[4] << 0)
-					| (ushort)(Span[5] << 8)
-				);
+				string magic = ReadStringSignature();
+				return magic == MAGIC_ASM1042
+					|| magic == MAGIC_ASM1042A
+					|| magic == MAGIC_GEN1;
 			}
 		}
 
+		private int BodyStartOffset => HasShortBodyLength ? 7 : 9;
+		private int BodyStart => HeaderSize + BodyStartOffset;
+		private int FirmwareVersionOffset => BodyStart + 0x80;
+
 		private uint BodySize {
 			get {
-				return (0u
-					| (uint)(Span[HeaderSize + 5] << 0)
-					| (uint)(Span[HeaderSize + 6] << 8)
-					| (uint)(Span[HeaderSize + 7] << 16)
-				);
+				if (HasShortBodyLength) {
+					return BinaryPrimitives.ReadUInt16LittleEndian(Span.Slice(HeaderSize + 5, 2));
+				}
+				return BinaryPrimitives.ReadUInt32LittleEndian(Span.Slice(HeaderSize + 5, 4));
 			}
 		}
 
 		private int HeaderChecksumOffset => HeaderSize;
-		private int BodyChecksumOffset => (int)(HeaderSize + BodyStartOffset + BodySize + 8);
+		private int BodyChecksumOffset => (int)(BodyStart + BodySize + 8);
 
 		
 		private byte HeaderChecksum => Span[HeaderChecksumOffset];
 		private byte BodyChecksum => Span[BodyChecksumOffset];
-
-		private int BodyStartOffset {
-			get {
-				if (ReadStringSignature() == MAGIC_GEN1) return 7;
-				return 9;
-			}
-		}
 
 		private static byte ComputeSum(ReadOnlySpan<byte> data) {
 			byte checksum = 0;
@@ -153,7 +173,7 @@ namespace AsmTool
 		}
 
 		private byte ComputeBodyChecksum() {
-			return ComputeSum(Span.Slice(HeaderSize + BodyStartOffset, (int)BodySize));
+			return ComputeSum(Span.Slice(BodyStart, (int)BodySize));
 		}
 
 		private byte ComputeHeaderChecksum() {

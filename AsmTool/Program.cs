@@ -39,7 +39,7 @@ namespace AsmTool
 								Path.GetFileNameWithoutExtension(args[1]) + "_patched.bin"
 							);
 							File.Copy(args[1], patchedFile, true);
-							using var fw = new AsmFirmware(patchedFile);
+							using var fw = new AsmFirmware(patchedFile, writable: true);
 							var newType = args[2] == "2142"
 								? AsmFirmwareChipType.Asm2142
 								: AsmFirmwareChipType.Asm3142;
