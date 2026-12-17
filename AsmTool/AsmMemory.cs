@@ -18,20 +18,25 @@ namespace AsmTool
 	public class AsmMemory : IDisposable
 	{
 		private readonly UInt32 handle;
-		private readonly uint address;
 		private readonly uint size;
+		private bool disposed;
 
 		private readonly IAsmIO io;
 
 		public AsmMemory(IAsmIO io, uint address, uint size) {
 			this.io = io;
 
-			this.address = address;
 			this.size = size;
 			this.handle = io.MapAsmIO(address, size);
+			if (this.handle == 0) {
+				throw new InvalidOperationException($"Failed to map IO memory at 0x{address:X8} (size 0x{size:X})");
+			}
 		}
 
 		public unsafe byte[] Read(uint offset, uint size) {
+			if (disposed) {
+				throw new ObjectDisposedException(nameof(AsmMemory));
+			}
 			byte[] buf = new byte[(int)size];
 			fixed(byte *bufPtr = buf) {
 				// asmedia reads 1 byte at a time, replicate for safety
@@ -47,7 +52,11 @@ namespace AsmTool
 		}
 
 		public void Dispose() {
-			io.UnmapAsmIO(address, size);
+			if (disposed) {
+				return;
+			}
+			disposed = true;
+			io.UnmapAsmIO(handle, size);
 		}
 	}
 }
